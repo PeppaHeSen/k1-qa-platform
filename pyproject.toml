@@ -1,0 +1,12 @@
+[project]
+name = "k1-qa-platform"
+version = "1.0.0"
+description = "K1 Mobile QA Auto-Patrol Platform (Mac Build Machine Hub + Codex CLI + Jira/Git Sync)"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+thumbs = ["Pillow>=10.0.0"]
+
+[project.scripts]
+k1-qa-server = "server.app:main"

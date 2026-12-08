@@ -1,0 +1,523 @@
+"""Codex CLI integration + jira-bug-creator async submission pipeline.
+
+Workflow for bug submission:
+  1. User clicks single/batch create -> confirms in lightweight sheet -> POST /api/ai/submit-bugs
+  2. Backend enqueues background job; for each issue:
+     a) Dedup phase: fetches recent Jira (NK) bugs + platform issues and asks Codex CLI
+        (sandbox=read-only) whether a duplicate already exists.
+     b) If duplicate found -> marks item `dup_found`, notifies frontend so user can choose
+        either "Link Existing Jira" or "Force Create New".
+     c) If no duplicate -> asks Codex CLI to assemble the strict 12-field JSON required by
+        `jira-bug-creator/scripts/submit_from_json.py`, validates via `--check`, then
+        executes `submit_from_json.py` to file the real Jira issue + upload screenshots.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
+import uuid
+from pathlib import Path
+from typing import Any, Callable
+
+from .config import PlatformConfig
+from .db import PlatformDB, now_str
+from .sync_jira_git import JiraClient
+
+
+JIRA_KEY_RE = re.compile(r"\b([A-Z]{2,10}-\d+)\b")
+
+
+class CodexService:
+    def __init__(
+        self,
+        cfg: PlatformConfig,
+        db: PlatformDB,
+        jira: JiraClient,
+        emit: Callable[[str, dict[str, Any]], None],
+    ):
+        self.cfg = cfg
+        self.db = db
+        self.jira = jira
+        self.emit = emit
+        self._sem = threading.Semaphore(cfg.codex_max_concurrency)
+        self._jobs_lock = threading.Lock()
+        self._jobs: dict[str, dict[str, Any]] = {}
+
+    def codex_available(self) -> bool:
+        return bool(self.cfg.codex_enabled and shutil.which(self.cfg.codex_command))
+
+    def _run_codex_exec(
+        self,
+        prompt: str,
+        images: list[Path] | None = None,
+        output_schema: dict[str, Any] | None = None,
+    ) -> str:
+        cmd = [self.cfg.codex_command, "exec", "--sandbox", "read-only"]
+        if self.cfg.codex_model:
+            cmd += ["-m", self.cfg.codex_model]
+        if self.cfg.codex_profile:
+            cmd += ["-p", self.cfg.codex_profile]
+
+        tmp_files: list[Path] = []
+        out_file = Path(tempfile.mkstemp(prefix="codex_out_", suffix=".txt")[1])
+        tmp_files.append(out_file)
+        cmd += ["-o", str(out_file)]
+
+        if output_schema:
+            schema_file = Path(tempfile.mkstemp(prefix="codex_schema_", suffix=".json")[1])
+            schema_file.write_text(json.dumps(output_schema, ensure_ascii=False), encoding="utf-8")
+            tmp_files.append(schema_file)
+            cmd += ["--output-schema", str(schema_file)]
+
+        for img in (images or [])[:2]:
+            if img.is_file():
+                cmd += ["-i", str(img)]
+
+        cmd.append(prompt)
+
+        try:
+            with self._sem:
+                proc = subprocess.run(
+                    cmd,
+                    capture_output=True,
+                    text=True,
+                    timeout=self.cfg.codex_timeout_sec,
+                    encoding="utf-8",
+                    errors="replace",
+                )
+            if out_file.is_file():
+                txt = out_file.read_text(encoding="utf-8", errors="replace").strip()
+                if txt:
+                    return txt
+            if proc.returncode != 0:
+                raise RuntimeError(proc.stderr.strip() or proc.stdout.strip() or f"codex exited {proc.returncode}")
+            return proc.stdout.strip()
+        finally:
+            for f in tmp_files:
+                try:
+                    f.unlink(missing_ok=True)
+                except Exception:
+                    pass
+
+    def _local_dup_fallback(self, issue: dict[str, Any], candidates: list[dict[str, Any]]) -> dict[str, Any] | None:
+        mod_a = (issue.get("module") or "").split("/")[0].strip()
+        words = re.findall(r"[\u4e00-\u9fa5]{2,4}|[A-Za-z0-9_]{4,}", issue.get("title") or "")
+        for c in candidates:
+            if c.get("id") == issue["id"]:
+                continue
+            title_b = str(c.get("summary") or c.get("title") or "")
+            hit = [w for w in words if len(w) >= 2 and w in title_b]
+            same_mod = bool(mod_a and mod_a in (c.get("module") or title_b))
+            if (same_mod and len(hit) >= 2) or len(hit) >= 4:
+                return {
+                    "duplicateKey": c.get("key") or c.get("jira") or c.get("id") or "",
+                    "duplicateIssueId": c.get("id") or "",
+                    "summary": title_b[:80],
+                    "reason": f"关键词重合：{' / '.join(hit[:3])}",
+                }
+        return None
+
+    def _check_dup_and_draft(
+        self,
+        issue: dict[str, Any],
+        extra_note: str,
+        recent_jira: list[dict[str, Any]],
+        existing_issues: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """Ask Codex CLI to (1) check duplicate against Jira & platform, (2) draft 12-field JSON."""
+        active_vers = self.db.get_meta("jira_active_versions") or ["1.0.605"]
+        default_ver = active_vers[-1] if active_vers else "1.0.605"
+
+        candidates = [
+            {"key": j["key"], "summary": j["summary"], "status": j["status"]}
+            for j in recent_jira[:60]
+        ] + [
+            {"id": x["id"], "jira": x.get("jira", ""), "module": x.get("module", ""), "title": x.get("title", "")}
+            for x in existing_issues
+            if x["id"] != issue["id"] and (x.get("submitted") or x.get("jira"))
+        ]
+
+        # Build deterministic fallback draft aligned with submit_from_json.py
+        sev = str(issue.get("severity") or "P2").upper()
+        feat = (issue.get("module") or "游戏功能").split("/")[0].strip() or "游戏功能"
+        steps_txt = "\n".join(f"{i + 1}. {s}" for i, s in enumerate(issue.get("steps") or []))
+        attachments = []
+        for s in issue.get("screenshots") or []:
+            rel = s.get("rel") or ""
+            if rel.startswith("assets/"):
+                fp = self.cfg.assets_dir / rel[len("assets/"):]
+                if fp.is_file():
+                    attachments.append(str(fp))
+
+        fallback_draft = {
+            "summary": issue["title"] if issue["title"].startswith("【") else f"【{feat}】{issue['title'][:72]}",
+            "feature": feat,
+            "department": "策划" if any(k in issue["title"] for k in ("文案", "错别字", "配置")) else "客户端",
+            "bug_level": {"P0": "A", "P1": "B", "P2": "C", "P3": "D"}.get(sev, "C"),
+            "priority": {"P0": "非常高", "P1": "高", "P2": "一般", "P3": "低"}.get(sev, "一般"),
+            "version": default_ver,
+            "affect_version": default_ver,
+            "description": "\n".join(filter(None, [
+                f"包体：{issue.get('apkVersion') or 'dev'}",
+                f"复现步骤：\n{steps_txt}" if steps_txt else "",
+                f"补充说明：{extra_note}" if extra_note else "",
+            ])),
+            "actual": issue.get("summary") or issue.get("title") or "",
+            "expected": "功能与界面表现正常，无报错、遮挡或状态残留。",
+            "assignee": "hesen",
+            "reproduce_rate": "Always",
+            "attachment": attachments,
+        }
+
+        if not self.codex_available():
+            dup = self._local_dup_fallback(issue, candidates)
+            return {
+                "isDuplicate": bool(dup),
+                "duplicate": dup,
+                "draft": fallback_draft,
+                "engine": "local-fallback",
+            }
+
+        skill_md = ""
+        if self.cfg.jira_creator_skill_dir:
+            sp = Path(self.cfg.jira_creator_skill_dir) / "SKILL.md"
+            if sp.is_file():
+                skill_md = sp.read_text(encoding="utf-8", errors="ignore")[:3000]
+
+        schema = {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["isDuplicate", "duplicateKey", "duplicateReason", "draft"],
+            "properties": {
+                "isDuplicate": {"type": "boolean"},
+                "duplicateKey": {"type": "string"},
+                "duplicateReason": {"type": "string"},
+                "draft": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": [
+                        "summary", "feature", "department", "bug_level", "priority",
+                        "version", "affect_version", "description", "expected",
+                        "actual", "assignee", "reproduce_rate",
+                    ],
+                    "properties": {
+                        "summary": {"type": "string"},
+                        "feature": {"type": "string"},
+                        "department": {"type": "string", "enum": ["策划", "客户端", "服务器", "运营", "测试"]},
+                        "bug_level": {"type": "string", "enum": ["A", "B", "C", "D"]},
+                        "priority": {"type": "string", "enum": ["非常高", "高", "普通", "一般", "低", "最低"]},
+                        "version": {"type": "string"},
+                        "affect_version": {"type": "string"},
+                        "description": {"type": "string"},
+                        "expected": {"type": "string"},
+                        "actual": {"type": "string"},
+                        "assignee": {"type": "string"},
+                        "reproduce_rate": {"type": "string", "enum": ["Always", "High", "Medium", "Low", "Once"]},
+                    },
+                },
+            },
+        }
+
+        prompt = (
+            "你是 K1 手游 QA 平台建单助手。请先检索下方已有 Jira/平台单据，判断新问题是否重复；"
+            "同时按 jira-bug-creator 规范生成标准 12 项必填 JSON 草稿。\n"
+            f"活跃 Jira 版本列表：{json.dumps(active_vers, ensure_ascii=False)}（默认最新：{default_ver}）。\n"
+            f"用户附加要求（若有指定经办人或优先级务必遵守）：{extra_note or '无'}\n\n"
+            f"=== jira-bug-creator 规范 ===\n{skill_md}\n\n"
+            f"=== 待提交 QA 问题 ===\n{json.dumps(issue, ensure_ascii=False)[:4000]}\n\n"
+            f"=== 近期已有 Jira / 已提交单据（用于查重）===\n{json.dumps(candidates[:50], ensure_ascii=False)[:5000]}\n"
+        )
+
+        img_paths = [Path(p) for p in attachments[:1]]
+        try:
+            raw = self._run_codex_exec(prompt, images=img_paths, output_schema=schema)
+            parsed = json.loads(raw)
+            draft = parsed.get("draft") or fallback_draft
+            draft["attachment"] = attachments
+            is_dup = bool(parsed.get("isDuplicate"))
+            dup_obj = None
+            if is_dup:
+                dup_obj = {
+                    "duplicateKey": str(parsed.get("duplicateKey") or "").strip(),
+                    "reason": str(parsed.get("duplicateReason") or "语义高度相似").strip(),
+                }
+            return {"isDuplicate": is_dup, "duplicate": dup_obj, "draft": draft, "engine": "codex-cli"}
+        except Exception as e:
+            dup = self._local_dup_fallback(issue, candidates)
+            return {
+                "isDuplicate": bool(dup),
+                "duplicate": dup,
+                "draft": fallback_draft,
+                "engine": f"fallback({e})",
+            }
+
+    def _execute_jira_creator(self, draft: dict[str, Any]) -> dict[str, Any]:
+        """Run jira-bug-creator/scripts/submit_from_json.py on the Mac build machine."""
+        skill_dir = Path(self.cfg.jira_creator_skill_dir) if self.cfg.jira_creator_skill_dir else None
+        script = (skill_dir / "scripts" / "submit_from_json.py") if skill_dir else None
+        if not script or not script.is_file():
+            raise RuntimeError(
+                "未配置有效的 jira.creatorSkillDir（缺少 scripts/submit_from_json.py），请在 Mac 的 config.json 中配置路径。"
+            )
+
+        tmp_json = Path(tempfile.mkstemp(prefix="k1_qa_bug_", suffix=".json")[1])
+        try:
+            tmp_json.write_text(json.dumps(draft, ensure_ascii=False, indent=2), encoding="utf-8")
+            runner = ["uv", "run", "--script", str(script)] if shutil.which("uv") else ["python3", str(script)]
+
+            # 1. Local schema --check
+            chk = subprocess.run([*runner, "--check", str(tmp_json)], capture_output=True, text=True, timeout=30)
+            if chk.returncode != 0:
+                raise RuntimeError(f"submit_from_json --check 校验失败: {chk.stderr or chk.stdout}")
+
+            # 2. Real Jira submission
+            res = subprocess.run([*runner, str(tmp_json)], capture_output=True, text=True, timeout=120)
+            out_txt = (res.stdout or "").strip()
+            if res.returncode != 0:
+                raise RuntimeError(res.stderr.strip() or out_txt or f"建单脚本退出码 {res.returncode}")
+
+            # Parse JSON result or extract NK-xxxx key
+            try:
+                parsed = json.loads(out_txt)
+                key = str(parsed.get("key") or parsed.get("issue_key") or "")
+                url = str(parsed.get("url") or parsed.get("issue_url") or "")
+                if key:
+                    return {"key": key, "url": url, "raw": parsed}
+            except Exception:
+                pass
+            m = JIRA_KEY_RE.search(out_txt)
+            if not m:
+                raise RuntimeError(f"建单成功但未解析到 Jira 单号：{out_txt[:200]}")
+            return {"key": m.group(1), "url": f"{self.jira.base_url}/browse/{m.group(1)}" if self.jira.base_url else ""}
+        finally:
+            try:
+                tmp_json.unlink(missing_ok=True)
+            except Exception:
+                pass
+
+    def start_submit_job(self, issue_ids: list[str], extra_note: str = "") -> dict[str, Any]:
+        job_id = f"job_{uuid.uuid4().hex[:10]}"
+        items = []
+        for iid in issue_ids:
+            it = self.db.get_issue(iid)
+            if not it or it.get("submitted"):
+                continue
+            shots = it.get("screenshots") or []
+            items.append({
+                "id": it["id"],
+                "title": it["title"],
+                "severity": it["severity"],
+                "cover": shots[0].get("thumb") or shots[0].get("rel") if shots else "",
+                "stage": "queued",
+                "statusText": "排队中…",
+                "duplicate": None,
+                "draft": None,
+                "createdJira": "",
+                "error": "",
+            })
+
+        job = {
+            "jobId": job_id,
+            "extraNote": extra_note,
+            "status": "running",
+            "createdAt": now_str(),
+            "items": items,
+        }
+        with self._jobs_lock:
+            self._jobs[job_id] = job
+
+        if not items:
+            job["status"] = "done"
+            return job
+
+        t = threading.Thread(target=self._run_job, args=(job_id,), daemon=True)
+        t.start()
+        return job
+
+    def get_job(self, job_id: str) -> dict[str, Any] | None:
+        with self._jobs_lock:
+            return self._jobs.get(job_id)
+
+    def _emit_job(self, job: dict[str, Any]) -> None:
+        self.emit("ai_job", job)
+
+    def _run_job(self, job_id: str) -> None:
+        job = self.get_job(job_id)
+        if not job:
+            return
+
+        recent_jira: list[dict[str, Any]] = []
+        if self.cfg.jira_enabled and self.jira.configured:
+            try:
+                recent_jira = self.jira.fetch_recent_project_issues(self.cfg.jira_project, limit=100)
+            except Exception:
+                recent_jira = []
+        existing_issues = self.db.list_issues()
+
+        created_list: list[str] = []
+        dup_count = 0
+
+        for item in job["items"]:
+            it = self.db.get_issue(item["id"])
+            if not it:
+                continue
+            item["stage"] = "dedup"
+            item["statusText"] = "检索 Jira 查重中…"
+            self._emit_job(job)
+
+            res = self._check_dup_and_draft(it, job["extraNote"], recent_jira, existing_issues)
+            item["draft"] = res["draft"]
+
+            if res["isDuplicate"] and res["duplicate"]:
+                item["stage"] = "dup_found"
+                item["duplicate"] = res["duplicate"]
+                item["statusText"] = "疑似重复"
+                dup_count += 1
+                self._emit_job(job)
+                continue
+
+            self._submit_single_item(job, item)
+            if item["stage"] == "done" and item["createdJira"]:
+                created_list.append(f"{item['id']}→{item['createdJira']}")
+
+        job["status"] = "waiting_dup" if dup_count > 0 else "done"
+        self._emit_job(job)
+
+        if created_list:
+            notif = self.db.add_notification(
+                "fix",
+                f"AI 建单完成（{len(created_list)} 单）" if len(created_list) > 1 else f"AI 建单完成：{created_list[0]}",
+                "，".join(created_list[:5]),
+                issue_id=job["items"][0]["id"],
+                color="t-green",
+            )
+            self.emit("notification", notif)
+        elif dup_count:
+            notif = self.db.add_notification(
+                "state",
+                f"AI 查重拦截了 {dup_count} 条疑似重复单",
+                "请在弹窗中选择关联已有单或仍要新建",
+                issue_id=job["items"][0]["id"],
+                color="t-orange",
+            )
+            self.emit("notification", notif)
+
+    def _submit_single_item(self, job: dict[str, Any], item: dict[str, Any]) -> None:
+        item["stage"] = "submitting"
+        item["statusText"] = "调用 jira-bug-creator 建单中…"
+        self._emit_job(job)
+        try:
+            created = self._execute_jira_creator(item["draft"])
+            jkey = created["key"]
+            jurl = created.get("url") or ""
+            updated = self.db.update_workflow(
+                item["id"],
+                {"submitted": True, "jira": jkey, "jiraUrl": jurl, "confirmFix": "need_fix"},
+                history_text=f"[Codex AI 自动建单] 查重通过 → 创建 {jkey}",
+            )
+            item["stage"] = "done"
+            item["createdJira"] = jkey
+            item["statusText"] = f"已建单 {jkey}"
+            self._emit_job(job)
+            if updated:
+                self.emit("issue_updated", {"issue": updated})
+        except Exception as e:
+            item["stage"] = "error"
+            item["error"] = str(e)
+            item["statusText"] = "建单失败"
+            self._emit_job(job)
+
+    def resolve_duplicate_link(self, job_id: str, issue_id: str, dup_key: str) -> dict[str, Any] | None:
+        job = self.get_job(job_id)
+        if not job:
+            return None
+        for item in job["items"]:
+            if item["id"] == issue_id:
+                updated = self.db.update_workflow(
+                    issue_id,
+                    {"submitted": True, "jira": dup_key, "confirmFix": "need_fix"},
+                    history_text=f"[AI 查重关联] 关联已有单 {dup_key}，未重复建单",
+                )
+                item["stage"] = "done"
+                item["createdJira"] = dup_key
+                item["statusText"] = f"已关联 {dup_key}"
+                if all(x["stage"] in ("done", "error") for x in job["items"]):
+                    job["status"] = "done"
+                self._emit_job(job)
+                if updated:
+                    notif = self.db.add_notification("state", f"{issue_id} 已关联已有单 {dup_key}", "AI 查重归并", issue_id=issue_id, color="t-orange")
+                    self.emit("issue_updated", {"issue": updated, "notification": notif})
+                return job
+        return job
+
+    def resolve_duplicate_force(self, job_id: str, issue_id: str) -> dict[str, Any] | None:
+        job = self.get_job(job_id)
+        if not job:
+            return None
+        for item in job["items"]:
+            if item["id"] == issue_id and item.get("draft"):
+                def _run():
+                    self._submit_single_item(job, item)
+                    if all(x["stage"] in ("done", "error") for x in job["items"]):
+                        job["status"] = "done"
+                        self._emit_job(job)
+                threading.Thread(target=_run, daemon=True).start()
+                return job
+        return job
+
+    def ask_copilot(self, question: str) -> dict[str, Any]:
+        issues = self.db.list_issues()
+        compact = [
+            {
+                "id": it["id"],
+                "sev": it["severity"],
+                "mod": it["module"],
+                "title": it["title"][:60],
+                "submitted": it["submitted"],
+                "jira": it["jira"],
+                "fixState": it["fixState"],
+                "verified": it["verified"],
+                "confirmFix": it["confirmFix"],
+            }
+            for it in issues[:120]
+        ]
+
+        if not self.codex_available():
+            # Built-in smart analytics fallback when Codex CLI is not installed locally
+            p0 = [x for x in issues if x["severity"] == "P0"]
+            p1 = [x for x in issues if x["severity"] == "P1"]
+            unsub = [x for x in issues if not x["submitted"] and x["confirmFix"] != "no_fix"]
+            if any(k in question for k in ("摘要", "总结", "日报", "风险")):
+                top = "\n".join(f"• [{x['severity']}] {x['id']}：{x['title'][:40]}" for x in (p0 + p1)[:5])
+                reply = (
+                    f"【QA 巡检状态摘要】\n"
+                    f"• 问题总数：{len(issues)} 条（P0: {len(p0)} / P1: {len(p1)}）\n"
+                    f"• 未建单待处理：{len(unsub)} 条\n\n"
+                    f"高优关注：\n{top or '暂无 P0/P1'}"
+                )
+            else:
+                q_low = question.lower()
+                matched = [x for x in issues if q_low in f"{x['id']} {x['title']} {x['module']} {x['summary']}".lower()]
+                if matched:
+                    reply = f"找到 {len(matched)} 条相关问题：\n" + "\n".join(
+                        f"• {x['id']} [{x['severity']}] {x['title'][:46]}" for x in matched[:6]
+                    )
+                else:
+                    reply = f"当前共记录 {len(issues)} 条问题（未建单 {len(unsub)} 条）。Mac 上启用 Codex CLI 后可支持跨日志、代码与截图深度分析。"
+            return {"ok": True, "engine": "local-fallback", "answer": reply}
+
+        prompt = (
+            "你是 K1 手游真机 QA 跑测平台的内置 AI 助手，请基于以下当前问题清单，简洁准确地用中文回答用户问题。\n"
+            f"用户提问：{question}\n\n"
+            f"当前问题数据（共 {len(issues)} 条）：\n{json.dumps(compact, ensure_ascii=False)}"
+        )
+        try:
+            ans = self._run_codex_exec(prompt)
+            return {"ok": True, "engine": "codex-cli", "answer": ans}
+        except Exception as e:
+            return {"ok": False, "engine": "codex-cli", "answer": f"Codex CLI 调用异常：{e}"}

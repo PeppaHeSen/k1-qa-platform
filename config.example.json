@@ -1,0 +1,43 @@
+{
+  "host": "0.0.0.0",
+  "port": 8765,
+  "dataDir": "./data",
+  "deviceHeartbeatTtlSec": 90,
+  "syncIntervalSec": 180,
+  "jira": {
+    "enabled": true,
+    "project": "NK",
+    "envFile": "~/.env.jira",
+    "baseUrl": "",
+    "creatorSkillDir": "~/FunctionPreview/jira-bug-creator"
+  },
+  "git": {
+    "enabled": true,
+    "repos": [
+      {
+        "name": "client",
+        "path": "~/work/K1/Client",
+        "devBranch": "origin/dev"
+      },
+      {
+        "name": "server",
+        "path": "~/work/K1/Server",
+        "devBranch": "origin/dev"
+      }
+    ],
+    "latestApkHeadFile": ""
+  },
+  "codex": {
+    "enabled": true,
+    "command": "codex",
+    "model": "",
+    "profile": "",
+    "timeoutSec": 120,
+    "maxConcurrency": 2
+  },
+  "webhook": {
+    "enabled": false,
+    "url": "",
+    "minSeverity": "P1"
+  }
+}

@@ -1,0 +1,1743 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>K1 真机 QA 跑测平台</title>
+<style>
+  :root {
+    --bg: #050a18;
+    --bg-elev: rgba(16, 24, 44, 0.78);
+    --panel: rgba(255, 255, 255, 0.065);
+    --panel-hover: rgba(255, 255, 255, 0.11);
+    --border: rgba(255, 255, 255, 0.14);
+    --border-strong: rgba(255, 255, 255, 0.26);
+    --text: #eef4ff;
+    --text-dim: #9db0ce;
+    --text-faint: #6c80a1;
+    --accent: #38bdf8;
+    --accent-soft: rgba(56, 189, 248, 0.18);
+    --red: #f87171;
+    --red-soft: rgba(248, 113, 113, 0.18);
+    --orange: #fb923c;
+    --orange-soft: rgba(251, 146, 60, 0.18);
+    --yellow: #fbbf24;
+    --yellow-soft: rgba(251, 191, 36, 0.18);
+    --green: #4ade80;
+    --green-soft: rgba(74, 222, 128, 0.16);
+    --purple: #c084fc;
+    --cyan: #22d3ee;
+
+    --glass-bg: rgba(18, 28, 50, 0.56);
+    --glass-bg-strong: rgba(15, 23, 42, 0.76);
+    --glass-tile: linear-gradient(155deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.045) 48%, rgba(255, 255, 255, 0.075) 100%);
+    --glass-tile-hover: linear-gradient(155deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.075) 50%, rgba(255, 255, 255, 0.11) 100%);
+    --glass-border: rgba(255, 255, 255, 0.16);
+    --glass-border-strong: rgba(255, 255, 255, 0.28);
+    --glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+    --radius: 18px;
+    --drawer-w: 500px;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background:
+      radial-gradient(62% 58% at 12% 8%, rgba(10, 132, 255, 0.34) 0%, transparent 62%),
+      radial-gradient(52% 55% at 88% 14%, rgba(125, 95, 255, 0.28) 0%, transparent 60%),
+      radial-gradient(56% 52% at 62% 92%, rgba(34, 211, 238, 0.22) 0%, transparent 62%),
+      linear-gradient(160deg, #050a18 0%, #091227 52%, #070e1f 100%);
+    background-attachment: fixed;
+    color: var(--text);
+    line-height: 1.5;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  ::-webkit-scrollbar { width: 7px; height: 7px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.28); border-radius: 99px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.45); }
+
+  /* Top Navigation Bar (Apple Liquid Glass) */
+  .topbar {
+    height: 60px;
+    flex: 0 0 60px;
+    background: var(--glass-bg);
+    backdrop-filter: blur(26px) saturate(190%);
+    -webkit-backdrop-filter: blur(26px) saturate(190%);
+    border-bottom: 1px solid var(--glass-border);
+    box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.08), 0 8px 24px rgba(0, 0, 0, 0.22);
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    z-index: 60;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .brand-logo {
+    width: 34px; height: 34px; border-radius: 12px;
+    background: linear-gradient(145deg, #38bdf8, #3b82f6 52%, #8b5cf6);
+    box-shadow: inset 0 1px 1px rgba(255,255,255,0.45), 0 6px 16px rgba(59, 130, 246, 0.38);
+    display: grid; place-items: center; font-weight: 800; font-size: 14px; color: #fff; flex-shrink: 0;
+  }
+  .brand-title { font-weight: 700; font-size: 15px; color: var(--text); white-space: nowrap; }
+
+  .nav-tabs, .segmented, .filter-group, .sync-pill, .presence-pill {
+    display: inline-flex; align-items: center; gap: 4px; padding: 3px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.075);
+    border: 1px solid var(--glass-border);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  }
+  .nav-tab, .seg-btn, .f-btn {
+    border: 0; background: transparent; color: var(--text-dim);
+    border-radius: 999px; cursor: pointer; white-space: nowrap;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .nav-tab { padding: 6px 13px; font-size: 13px; font-weight: 500; }
+  .seg-btn { padding: 4px 10px; font-size: 12px; }
+  .f-btn { padding: 4px 9px; font-size: 12px; }
+  .nav-tab:hover, .seg-btn:hover, .f-btn:hover { color: var(--text); }
+  .nav-tab.active, .seg-btn.active {
+    background: linear-gradient(180deg, rgba(255,255,255,0.22), rgba(255,255,255,0.1));
+    color: #fff; font-weight: 600;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.38), 0 2px 10px rgba(0,0,0,0.2);
+  }
+  .tab-count {
+    font-size: 11px; padding: 0 7px; border-radius: 999px;
+    background: rgba(148, 163, 184, 0.18); color: var(--text-dim);
+  }
+  .nav-tab.active .tab-count { background: rgba(56, 189, 248, 0.25); color: #bae6fd; }
+
+  .top-actions { display: flex; align-items: center; gap: 8px; }
+  .icon-btn, .btn-ai, .btn-cta {
+    height: 34px; padding: 0 12px; border-radius: 999px;
+    font-size: 12.5px; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.24), 0 4px 14px rgba(0,0,0,0.2);
+  }
+  .icon-btn {
+    position: relative; background: rgba(255, 255, 255, 0.085);
+    border: 1px solid var(--glass-border); color: var(--text);
+  }
+  .icon-btn:hover { background: rgba(255, 255, 255, 0.15); border-color: var(--glass-border-strong); }
+  .btn-ai {
+    border: 1px solid rgba(192, 132, 252, 0.45);
+    background: linear-gradient(135deg, rgba(168, 85, 247, 0.24), rgba(56, 189, 248, 0.2));
+    color: #e9d5ff;
+  }
+  .btn-ai:hover { border-color: #d8b4fe; filter: brightness(1.1); }
+  .btn-cta {
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    background: linear-gradient(145deg, rgba(56, 189, 248, 0.94), rgba(59, 130, 246, 0.94) 55%, rgba(99, 102, 241, 0.94));
+    color: #fff;
+  }
+  .btn-cta:hover { filter: brightness(1.08); }
+
+  .notif-badge {
+    position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px;
+    padding: 0 5px; border-radius: 999px; background: #ef4444; color: #fff;
+    font-size: 10px; font-weight: 700; display: grid; place-items: center;
+    border: 2px solid #0e172a;
+  }
+  .notif-badge.hidden { display: none; }
+
+  .presence-pill, .sync-pill { padding: 4px 11px; font-size: 12px; color: var(--text-dim); gap: 7px; }
+  .dot-live {
+    width: 7px; height: 7px; border-radius: 50%; background: var(--green);
+    box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.22);
+  }
+  .dot-live.offline { background: var(--yellow); box-shadow: none; }
+
+  /* Workspace */
+  .workspace { flex: 1 1 auto; min-height: 0; display: flex; position: relative; overflow: hidden; }
+  .main-pane { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .view-section { display: none; flex: 1 1 auto; min-height: 0; flex-direction: column; overflow: hidden; }
+  .view-section.active { display: flex; }
+
+  /* Sub-header & Filter Bar */
+  .sub-header, .filter-bar {
+    padding: 10px 16px;
+    background: rgba(15, 23, 42, 0.34);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex-shrink: 0;
+  }
+  .sub-header { justify-content: space-between; }
+  .kpi-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+  .kpi-chip {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px;
+    border-radius: 999px; background: rgba(255, 255, 255, 0.075);
+    border: 1px solid var(--glass-border); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    font-size: 12px; cursor: pointer;
+  }
+  .kpi-chip:hover { background: rgba(255, 255, 255, 0.14); border-color: var(--glass-border-strong); }
+  .kpi-chip .k-num { font-weight: 700; font-size: 14px; }
+  .kpi-chip.p0 .k-num { color: var(--red); }
+  .kpi-chip.p1 .k-num { color: var(--orange); }
+  .kpi-chip.todo .k-num { color: var(--yellow); }
+  .kpi-chip.need .k-num { color: #fb923c; }
+  .kpi-chip.fixed .k-num { color: var(--cyan); }
+  .kpi-chip.done .k-num { color: var(--green); }
+
+  .f-btn.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .f-btn.sev-p0.active { background: var(--red-soft); color: var(--red); }
+  .f-btn.sev-p1.active { background: var(--orange-soft); color: var(--orange); }
+  .f-btn.sev-p2.active { background: var(--yellow-soft); color: var(--yellow); }
+  .f-btn.sev-p3.active { background: rgba(148,163,184,0.22); color: #cbd5e1; }
+
+  .f-select, .f-input, .wf-text {
+    height: 32px; border-radius: 12px; padding: 0 11px; font-size: 12px; outline: none;
+    background: rgba(255, 255, 255, 0.075); border: 1px solid var(--glass-border);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14); color: var(--text);
+  }
+  .f-select:focus, .f-input:focus, .wf-text:focus { border-color: var(--accent); }
+  .f-select option { background: #0f172a; color: #f8fafc; }
+  .f-input { width: 195px; }
+  .filter-meta { margin-left: auto; font-size: 12px; color: var(--text-dim); display: flex; align-items: center; gap: 8px; }
+
+  /* Issue Grid (60FPS Optical Specular Glass) */
+  .grid-scroll { flex: 1 1 auto; overflow-y: auto; padding: 16px; }
+  .issue-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(252px, 1fr));
+    gap: 14px; align-content: start;
+  }
+  .issue-grid.compact { grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 10px; }
+
+  .tile {
+    border-radius: 18px; background: var(--glass-tile);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-specular), 0 8px 22px rgba(2, 6, 23, 0.28);
+    overflow: hidden; cursor: pointer; display: flex; flex-direction: column;
+    position: relative; contain: layout style paint;
+    content-visibility: auto; contain-intrinsic-size: 250px;
+  }
+  .tile:hover { background: var(--glass-tile-hover); border-color: var(--glass-border-strong); }
+  .tile.selected {
+    background: linear-gradient(155deg, rgba(56, 189, 248, 0.22) 0%, rgba(255, 255, 255, 0.08) 55%, rgba(99, 102, 241, 0.14) 100%);
+    border-color: rgba(125, 211, 252, 0.72);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.42), 0 0 0 2px rgba(56, 189, 248, 0.28);
+  }
+  .tile.checked { border-color: rgba(56, 189, 248, 0.8); box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.4); }
+  .tile::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--border); z-index: 2; }
+  .tile.sev-P0::before { background: var(--red); }
+  .tile.sev-P1::before { background: var(--orange); }
+  .tile.sev-P2::before { background: var(--yellow); }
+  .tile.sev-P3::before { background: #64748b; }
+
+  .tile-cover {
+    position: relative; height: 112px; background: rgba(5, 10, 22, 0.55);
+    overflow: hidden; display: flex; align-items: center; justify-content: center;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  .issue-grid.compact .tile-cover { height: 76px; }
+  .tile-cover img { width: 100%; height: 100%; object-fit: cover; object-position: center 22%; display: block; }
+  .tile-cover-placeholder { display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--text-faint); font-size: 12px; }
+
+  .tile-check-wrap { position: absolute; top: 7px; left: 7px; z-index: 5; }
+  .tile-check {
+    width: 20px; height: 20px; border-radius: 6px;
+    border: 1.5px solid rgba(226, 232, 240, 0.55); background: rgba(11, 17, 32, 0.86);
+    color: transparent; display: grid; place-items: center; font-size: 12px; font-weight: 800;
+    cursor: pointer; opacity: 0.78;
+  }
+  .tile:hover .tile-check, .issue-grid.has-selection .tile-check, .tile.checked .tile-check { opacity: 1; }
+  .tile.checked .tile-check { background: var(--accent); border-color: var(--accent); color: #0b1120; }
+  .tile-submitted-lock {
+    width: 20px; height: 20px; border-radius: 6px; background: rgba(56, 189, 248, 0.92);
+    color: #0b1120; display: grid; place-items: center; font-size: 11px; font-weight: 800;
+  }
+
+  .cover-top {
+    position: absolute; top: 7px; left: 32px; right: 7px;
+    display: flex; align-items: center; justify-content: space-between; gap: 4px; pointer-events: none;
+  }
+  .cover-bottom {
+    position: absolute; bottom: 6px; left: 7px; right: 7px;
+    display: flex; align-items: center; justify-content: space-between; gap: 4px; pointer-events: none;
+  }
+  .pill-id {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px;
+    background: rgba(11, 17, 32, 0.88); color: #f8fafc; border: 1px solid rgba(255,255,255,0.14);
+  }
+  .sev-tag { font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 6px; }
+  .sev-tag.P0 { background: #dc2626; color: #fff; }
+  .sev-tag.P1 { background: #ea580c; color: #fff; }
+  .sev-tag.P2 { background: #ca8a04; color: #0b1120; }
+  .sev-tag.P3 { background: #475569; color: #f8fafc; }
+  .mod-pill, .shot-pill {
+    font-size: 10px; padding: 2px 7px; border-radius: 5px;
+    background: rgba(11, 17, 32, 0.84); color: #cbd5e1;
+  }
+  .mod-pill { max-width: 72%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .tile-body { padding: 10px 11px 11px; display: flex; flex-direction: column; gap: 8px; flex: 1 1 auto; }
+  .issue-grid.compact .tile-body { padding: 8px 9px 9px; gap: 6px; }
+  .tile-title {
+    font-size: 13px; font-weight: 600; color: var(--text); line-height: 1.4;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 36px;
+  }
+  .issue-grid.compact .tile-title { font-size: 12px; min-height: 33px; }
+
+  .status-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: auto; }
+  .st-cell {
+    border-radius: 10px; background: rgba(10, 18, 36, 0.42);
+    border: 1px solid rgba(255, 255, 255, 0.09); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    padding: 4px 6px; display: flex; flex-direction: column; gap: 1px; min-width: 0;
+  }
+  .st-lbl { font-size: 9.5px; color: var(--text-faint); line-height: 1.1; }
+  .st-val { font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
+  .c-gray { color: #94a3b8; } .c-yellow { color: #fbbf24; } .c-orange { color: #fb923c; }
+  .c-blue { color: #38bdf8; } .c-cyan { color: #22d3ee; } .c-green { color: #4ade80; }
+  .c-red { color: #f87171; } .c-purple { color: #c084fc; }
+  .st-cell.hl-need { border-color: rgba(251, 146, 60, 0.35); background: rgba(251, 146, 60, 0.09); }
+  .st-cell.hl-done { border-color: rgba(74, 222, 128, 0.35); background: rgba(74, 222, 128, 0.09); }
+  .st-cell.hl-sub { border-color: rgba(56, 189, 248, 0.35); background: rgba(56, 189, 248, 0.09); }
+  .st-cell.hl-wait { border-color: rgba(34, 211, 238, 0.35); background: rgba(34, 211, 238, 0.09); }
+
+  .tile-foot { display: flex; align-items: center; justify-content: space-between; font-size: 10.5px; color: var(--text-faint); padding-top: 2px; gap: 6px; }
+  .note-dot { color: #fde68a; background: rgba(251, 191, 36, 0.14); padding: 1px 6px; border-radius: 5px; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .git-tag { font-size: 10px; padding: 1px 6px; border-radius: 5px; background: rgba(34, 211, 238, 0.14); border: 1px solid rgba(34, 211, 238, 0.35); color: #a5f3fc; white-space: nowrap; }
+  .git-tag.in-apk { background: rgba(74, 222, 128, 0.16); border-color: rgba(74, 222, 128, 0.4); color: #bbf7d0; }
+
+  /* Right Frosted Liquid Glass Inspector Drawer */
+  .detail-drawer {
+    display: none; width: var(--drawer-w); flex: 0 0 var(--drawer-w);
+    background: var(--glass-bg-strong);
+    backdrop-filter: blur(28px) saturate(190%);
+    -webkit-backdrop-filter: blur(28px) saturate(190%);
+    border-left: 1px solid var(--glass-border);
+    box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.16), -14px 0 36px rgba(0, 0, 0, 0.35);
+    flex-direction: column; overflow: hidden; z-index: 40;
+  }
+  .detail-drawer.open { display: flex; }
+  .detail-head { padding: 14px 16px; border-bottom: 1px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.04); display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
+  .detail-head-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .detail-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .detail-nav-btns { display: flex; gap: 4px; }
+  .mini-btn {
+    border: 1px solid var(--glass-border); background: rgba(255,255,255,0.08);
+    color: var(--text-dim); width: 28px; height: 28px; border-radius: 999px;
+    cursor: pointer; display: grid; place-items: center; font-size: 13px;
+  }
+  .mini-btn:hover { color: var(--text); border-color: var(--glass-border-strong); }
+  .detail-title { margin: 0; font-size: 15px; font-weight: 700; color: var(--text); line-height: 1.45; }
+  .detail-meta { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11.5px; color: var(--text-dim); align-items: center; justify-content: space-between; }
+
+  .workflow-box, .sec-card, .run-card, .tl-item {
+    border-radius: 16px; background: rgba(255, 255, 255, 0.065);
+    border: 1px solid var(--glass-border); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  }
+  .workflow-box { margin: 12px 16px 0; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .wf-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .wf-label { font-size: 12px; color: var(--text-dim); font-weight: 600; }
+  .wf-btns { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; flex: 1; }
+  .wf-btn {
+    border: 1px solid var(--glass-border); background: rgba(255,255,255,0.07);
+    color: var(--text-dim); font-size: 12px; padding: 4px 10px; border-radius: 999px; cursor: pointer;
+  }
+  .wf-btn:hover { color: var(--text); border-color: var(--glass-border-strong); }
+  .wf-btn.active-gray { background: rgba(148,163,184,0.22); border-color: #94a3b8; color: var(--text); font-weight: 600; }
+  .wf-btn.active-blue { background: var(--accent-soft); border-color: var(--accent); color: #bae6fd; font-weight: 600; }
+  .wf-input-row { display: flex; gap: 6px; align-items: center; }
+  .wf-input-row .wf-text { flex: 1; }
+
+  .detail-tabs { display: flex; gap: 4px; padding: 10px 16px 0; border-bottom: 1px solid rgba(255,255,255,0.1); flex-shrink: 0; }
+  .d-tab { border: 0; background: transparent; color: var(--text-dim); font-size: 12.5px; font-weight: 600; padding: 7px 12px; cursor: pointer; border-bottom: 2px solid transparent; }
+  .d-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .detail-scroll { flex: 1 1 auto; overflow-y: auto; padding: 14px 16px 24px; }
+  .sec-block { margin-bottom: 14px; }
+  .sec-title { font-size: 11.5px; font-weight: 700; color: var(--text-dim); margin-bottom: 6px; }
+  .sec-card { padding: 10px 12px; font-size: 13px; color: var(--text); white-space: pre-wrap; word-break: break-word; }
+  .sec-card.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; background: rgba(5, 10, 22, 0.62); max-height: 260px; overflow-y: auto; }
+  .steps-ol { margin: 0; padding-left: 18px; }
+  .shot-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; }
+  .shot-item { background: rgba(5,10,22,0.5); border: 1px solid var(--glass-border); border-radius: 12px; overflow: hidden; cursor: zoom-in; margin: 0; }
+  .shot-item img { width: 100%; height: 150px; object-fit: cover; display: block; }
+  .shot-item figcaption { font-size: 11px; color: var(--text-dim); padding: 5px 7px; }
+  .timeline { display: flex; flex-direction: column; gap: 8px; }
+  .tl-item { display: flex; gap: 9px; font-size: 12px; padding: 8px 10px; }
+  .tl-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-top: 5px; flex-shrink: 0; }
+  .tl-time { font-size: 11px; color: var(--text-faint); }
+
+  /* Floating Dynamic Island Batch Bar */
+  .batch-bar {
+    position: fixed; left: 50%; bottom: 20px; transform: translate(-50%, 90px); opacity: 0; pointer-events: none;
+    border-radius: 999px; padding: 10px 18px;
+    background: rgba(16, 26, 48, 0.76); backdrop-filter: blur(28px) saturate(200%); -webkit-backdrop-filter: blur(28px) saturate(200%);
+    border: 1px solid rgba(255, 255, 255, 0.28); box-shadow: var(--glass-specular), 0 20px 50px rgba(0, 0, 0, 0.5);
+    display: flex; align-items: center; gap: 10px; z-index: 110;
+    transition: transform 0.16s ease, opacity 0.16s ease; flex-wrap: wrap; max-width: 94vw;
+  }
+  .batch-bar.show { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
+  .batch-count { font-size: 13px; font-weight: 700; color: #bae6fd; padding-right: 8px; border-right: 1px solid var(--glass-border); }
+
+  /* Apple Liquid Glass Confirm Sheet */
+  .modal-backdrop {
+    display: none; position: fixed; inset: 0; background: rgba(5, 10, 22, 0.65);
+    z-index: 130; align-items: center; justify-content: center; padding: 20px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .sheet-card {
+    width: min(448px, 92vw); max-height: 86vh; border-radius: 26px;
+    background: var(--glass-bg-strong); backdrop-filter: blur(34px) saturate(200%); -webkit-backdrop-filter: blur(34px) saturate(200%);
+    border: 1px solid var(--glass-border-strong); box-shadow: var(--glass-specular), 0 32px 80px rgba(0, 0, 0, 0.52);
+    display: flex; flex-direction: column; overflow: hidden; padding: 22px 22px 20px; gap: 16px;
+  }
+  .sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .sheet-head-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .sheet-orb {
+    width: 40px; height: 40px; border-radius: 13px;
+    background: linear-gradient(145deg, rgba(56, 189, 248, 0.3), rgba(139, 92, 246, 0.34));
+    border: 1px solid rgba(255, 255, 255, 0.28); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
+    display: grid; place-items: center; font-size: 18px; flex-shrink: 0;
+  }
+  .sheet-title { font-size: 16px; font-weight: 700; color: var(--text); line-height: 1.3; }
+  .sheet-sub { font-size: 12.5px; color: var(--text-dim); margin-top: 2px; }
+  .sheet-close {
+    width: 30px; height: 30px; border-radius: 999px; border: 1px solid var(--glass-border);
+    background: rgba(255, 255, 255, 0.08); color: var(--text-dim); display: grid; place-items: center; cursor: pointer; flex-shrink: 0;
+  }
+  .sheet-body { display: flex; flex-direction: column; gap: 12px; overflow-y: auto; max-height: 50vh; }
+  .sheet-item {
+    display: flex; align-items: center; gap: 11px; padding: 10px 12px; border-radius: 16px;
+    background: rgba(255, 255, 255, 0.065); border: 1px solid var(--glass-border);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  }
+  .sheet-thumb, .sheet-thumb-ph { width: 44px; height: 44px; border-radius: 10px; flex-shrink: 0; }
+  .sheet-thumb { object-fit: cover; border: 1px solid rgba(255,255,255,0.14); }
+  .sheet-thumb-ph { background: rgba(255,255,255,0.08); display: grid; place-items: center; font-size: 18px; }
+  .sheet-item-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .sheet-item-meta { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-dim); }
+  .sheet-item-title { font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sheet-input {
+    width: 100%; height: 40px; padding: 0 14px; border-radius: 13px;
+    background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border);
+    color: var(--text); font-size: 13px; outline: none;
+  }
+  .sheet-input:focus { border-color: rgba(56, 189, 248, 0.7); }
+  .sheet-foot { display: grid; grid-template-columns: 1fr 1.55fr; gap: 10px; }
+  .sheet-foot.single { grid-template-columns: 1fr; }
+  .sheet-btn {
+    height: 42px; border-radius: 999px; font-size: 13.5px; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
+  }
+  .sheet-btn.ghost { border: 1px solid var(--glass-border); background: rgba(255,255,255,0.08); color: var(--text); }
+  .sheet-btn.primary {
+    border: 1px solid rgba(255, 255, 255, 0.34);
+    background: linear-gradient(180deg, #38bdf8 0%, #2563eb 100%); color: #fff;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.45), 0 8px 22px rgba(37, 99, 235, 0.38);
+  }
+  .sheet-dup-box {
+    margin-top: 6px; padding-top: 7px; border-top: 1px solid rgba(255,255,255,0.1);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--text-dim);
+  }
+  .ai-tag { font-size: 10.5px; padding: 2px 7px; border-radius: 6px; background: rgba(192,132,252,0.18); border: 1px solid rgba(192,132,252,0.4); color: #e9d5ff; }
+  .dup-warn { font-size: 10.5px; padding: 2px 7px; border-radius: 6px; background: rgba(251,191,36,0.16); border: 1px solid rgba(251,191,36,0.4); color: #fde68a; }
+
+  /* Notification & AI Panels */
+  .notif-panel, .ai-panel {
+    display: none; position: fixed; top: 64px; right: 16px; z-index: 125;
+    border-radius: 22px; background: var(--glass-bg-strong);
+    backdrop-filter: blur(30px) saturate(195%); -webkit-backdrop-filter: blur(30px) saturate(195%);
+    border: 1px solid var(--glass-border-strong); box-shadow: var(--glass-specular), 0 28px 70px rgba(0,0,0,0.55);
+    flex-direction: column; overflow: hidden;
+  }
+  .notif-panel { width: 370px; max-height: 520px; }
+  .ai-panel { width: 410px; max-width: calc(100vw - 32px); height: calc(100vh - 82px); }
+  .notif-panel.open, .ai-panel.open { display: flex; }
+  .notif-head, .ai-head {
+    padding: 12px 14px; border-bottom: 1px solid rgba(255,255,255,0.12);
+    display: flex; align-items: center; justify-content: space-between; font-size: 13.5px; font-weight: 700;
+  }
+  .notif-tools, .ai-quick-bar {
+    padding: 9px 12px; border-bottom: 1px solid rgba(255,255,255,0.1);
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; color: var(--text-dim);
+  }
+  .notif-list, .ai-chat { flex: 1 1 auto; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .notif-item {
+    padding: 9px 11px; border-radius: 14px; background: rgba(255,255,255,0.065);
+    border: 1px solid var(--glass-border); cursor: pointer; font-size: 12px;
+  }
+  .notif-item.unread { border-left: 3px solid var(--accent); }
+  .notif-item-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 3px; }
+  .notif-tag { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 5px; }
+  .nt-new { background: var(--red-soft); color: var(--red); }
+  .nt-state { background: var(--accent-soft); color: var(--accent); }
+  .nt-fix { background: var(--green-soft); color: var(--green); }
+  .ai-chip { border: 1px solid var(--glass-border); background: rgba(255,255,255,0.07); color: var(--text); font-size: 11.5px; padding: 5px 10px; border-radius: 999px; cursor: pointer; }
+  .ai-msg { padding: 10px 12px; border-radius: 14px; font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; }
+  .ai-msg.bot { background: rgba(255,255,255,0.07); border: 1px solid var(--glass-border); }
+  .ai-msg.user { background: var(--accent-soft); border: 1px solid rgba(56,189,248,0.35); align-self: flex-end; max-width: 88%; }
+  .ai-input-bar { padding: 10px 12px; border-top: 1px solid rgba(255,255,255,0.1); display: flex; gap: 6px; }
+  .ai-input-bar .wf-text { flex: 1; }
+
+  /* Tab 2: Devices & Runs */
+  .runs-wrap { flex: 1 1 auto; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+  .dev-section { border-radius: 18px; background: rgba(255,255,255,0.065); border: 1px solid var(--glass-border); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .device-bar { display: flex; flex-wrap: wrap; gap: 8px; }
+  .dev-pill {
+    display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; padding: 6px 12px;
+    border-radius: 999px; background: rgba(255,255,255,0.08); border: 1px solid rgba(74, 222, 128, 0.42);
+  }
+  .dev-pill.offline { border-color: var(--glass-border); opacity: 0.65; }
+  .runs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
+  .run-card { padding: 13px 15px; display: flex; flex-direction: column; gap: 8px; }
+  .run-head { display: flex; align-items: center; justify-content: space-between; }
+  .run-round { font-weight: 700; font-size: 13.5px; color: var(--accent); }
+  .run-res { font-size: 12px; color: var(--text-dim); background: rgba(5,10,22,0.35); border-radius: 10px; padding: 8px 10px; white-space: pre-wrap; }
+  .run-thumbs { display: flex; gap: 6px; overflow-x: auto; }
+  .run-thumbs img { width: 64px; height: 84px; object-fit: cover; border-radius: 8px; border: 1px solid var(--glass-border); cursor: zoom-in; flex-shrink: 0; }
+
+  /* Toast & Lightbox */
+  .toast-stack { position: fixed; bottom: 18px; right: 18px; z-index: 160; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+  .toast {
+    pointer-events: auto; width: 325px; border-radius: 16px; padding: 10px 13px;
+    background: rgba(18, 28, 52, 0.8); backdrop-filter: blur(24px) saturate(190%); -webkit-backdrop-filter: blur(24px) saturate(190%);
+    border: 1px solid rgba(255,255,255,0.22); border-left: 4px solid var(--accent);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.25), 0 14px 36px rgba(0,0,0,0.42);
+    font-size: 12.5px; cursor: pointer;
+  }
+  .toast.t-red { border-left-color: var(--red); } .toast.t-green { border-left-color: var(--green); } .toast.t-orange { border-left-color: var(--orange); }
+  .toast-title { font-weight: 700; margin-bottom: 2px; } .toast-desc { color: var(--text-dim); font-size: 11.5px; }
+
+  .lightbox {
+    display: none; position: fixed; inset: 0; background: rgba(3, 7, 18, 0.92);
+    z-index: 200; align-items: center; justify-content: center; flex-direction: column; gap: 12px; padding: 20px;
+  }
+  .lightbox.open { display: flex; }
+  .lightbox img { max-width: 92vw; max-height: 82vh; border-radius: 12px; border: 1px solid var(--glass-border-strong); }
+  .lb-bar { display: flex; align-items: center; gap: 12px; color: #e2e8f0; font-size: 13px; }
+  .empty-box { text-align: center; padding: 64px 20px; color: var(--text-dim); }
+
+  /* Light Liquid Glass Theme */
+  body.theme-light {
+    --text: #0f172a; --text-dim: #334155; --text-faint: #64748b; --accent: #0284c7;
+    --glass-bg: rgba(255, 255, 255, 0.58); --glass-bg-strong: rgba(248, 251, 255, 0.8);
+    --glass-tile: linear-gradient(155deg, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0.5) 50%, rgba(255, 255, 255, 0.66) 100%);
+    --glass-tile-hover: linear-gradient(155deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.68) 50%, rgba(255, 255, 255, 0.82) 100%);
+    --glass-border: rgba(255, 255, 255, 0.74); --glass-border-strong: rgba(255, 255, 255, 0.96);
+    --glass-specular: inset 0 1px 0 #fff, inset 0 -1px 0 rgba(15, 23, 42, 0.05);
+    background:
+      radial-gradient(60% 55% at 14% 10%, rgba(56, 189, 248, 0.34) 0%, transparent 62%),
+      radial-gradient(50% 52% at 86% 16%, rgba(167, 139, 250, 0.32) 0%, transparent 60%),
+      radial-gradient(58% 55% at 58% 92%, rgba(52, 211, 153, 0.22) 0%, transparent 62%),
+      linear-gradient(160deg, #e5eefb 0%, #eef3fb 52%, #e2ebf8 100%);
+  }
+  body.theme-light .nav-tabs, body.theme-light .segmented, body.theme-light .filter-group,
+  body.theme-light .sync-pill, body.theme-light .presence-pill, body.theme-light .kpi-chip,
+  body.theme-light .icon-btn, body.theme-light .f-select, body.theme-light .f-input, body.theme-light .wf-text,
+  body.theme-light .sheet-input, body.theme-light .sheet-btn.ghost, body.theme-light .wf-btn, body.theme-light .mini-btn {
+    background: rgba(255, 255, 255, 0.66); color: #0f172a; border-color: rgba(255, 255, 255, 0.9);
+    box-shadow: inset 0 1px 0 #fff, 0 2px 8px rgba(15, 23, 42, 0.06);
+  }
+  body.theme-light .nav-tab.active, body.theme-light .seg-btn.active { background: #fff; color: #0284c7; box-shadow: 0 2px 10px rgba(15,23,42,0.1); }
+  body.theme-light .sub-header, body.theme-light .filter-bar { background: rgba(255,255,255,0.34); border-bottom-color: rgba(15,23,42,0.08); }
+  body.theme-light .tile { box-shadow: inset 0 1px 0 #fff, 0 8px 24px rgba(15,23,42,0.08); }
+  body.theme-light .st-cell, body.theme-light .sheet-item, body.theme-light .workflow-box,
+  body.theme-light .sec-card, body.theme-light .run-card, body.theme-light .tl-item,
+  body.theme-light .notif-item, body.theme-light .ai-msg.bot, body.theme-light .dev-section, body.theme-light .dev-pill {
+    background: rgba(255,255,255,0.68); color: #1e293b; border-color: rgba(255,255,255,0.9);
+  }
+  body.theme-light .sec-card.mono { background: rgba(15, 23, 42, 0.88); color: #e2e8f0; }
+  body.theme-light .f-select option { background: #fff; color: #0f172a; }
+  body.theme-light .batch-bar, body.theme-light .toast { background: rgba(255,255,255,0.84); color: #0f172a; }
+  body.theme-light .batch-count { color: #0369a1; }
+  body.theme-light .btn-ai { background: linear-gradient(135deg, rgba(168,85,247,0.16), rgba(14,165,233,0.16)); color: #6b21a8; }
+  body.theme-light .c-yellow { color: #b45309; } body.theme-light .c-orange { color: #c2410c; }
+  body.theme-light .c-blue { color: #0369a1; } body.theme-light .c-cyan { color: #0e7490; }
+  body.theme-light .c-green { color: #15803d; } body.theme-light .c-gray { color: #475569; }
+
+  @media (max-width: 980px) {
+    :root { --drawer-w: 100vw; }
+    .detail-drawer.open { position: fixed; inset: 60px 0 0 0; }
+    .presence-pill { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-logo">K1</div>
+    <div class="brand-title">真机 QA 跑测平台</div>
+  </div>
+
+  <nav class="nav-tabs" aria-label="主导航">
+    <button class="nav-tab active" data-view="issues" onclick="switchView('issues')">
+      <span>🧩 问题网格</span>
+      <span class="tab-count" id="nav-cnt-issues">0</span>
+    </button>
+    <button class="nav-tab" data-view="runs" onclick="switchView('runs')">
+      <span>📱 跑测设备与任务</span>
+      <span class="tab-count" id="nav-online-dev">0 在线</span>
+      <span class="tab-count" id="nav-cnt-runs">0</span>
+    </button>
+  </nav>
+
+  <div class="top-actions">
+    <div class="segmented" title="切换网格卡片密度">
+      <button class="seg-btn active" id="dens-std" onclick="setGridDensity('standard')">卡片格</button>
+      <button class="seg-btn" id="dens-cmp" onclick="setGridDensity('compact')">紧凑格</button>
+    </div>
+
+    <button class="icon-btn" id="btn-theme" onclick="toggleGlassTheme()" title="切换深色液态玻璃 / 浅色磨砂玻璃">
+      <span id="theme-icon">🌙</span>
+    </button>
+
+    <button class="btn-ai" id="btn-ai" onclick="toggleAiPanel()" title="打开 Codex CLI 平台 AI 助手">
+      <span>✨ Codex AI</span>
+    </button>
+
+    <button class="icon-btn" id="btn-notif" onclick="toggleNotifPanel()" title="查看实时通知中心">
+      <span>🔔</span>
+      <span class="notif-badge hidden" id="notif-badge">0</span>
+    </button>
+
+    <div class="presence-pill" title="内网 SSE 实时同步">
+      <span class="dot-live" id="sse-dot"></span>
+      <span id="sse-text">连接中…</span>
+    </div>
+  </div>
+</header>
+
+<div class="workspace">
+  <div class="main-pane">
+    <!-- TAB 1: ISSUES GRID -->
+    <section class="view-section active" id="view-issues">
+      <div class="sub-header">
+        <div class="kpi-strip">
+          <div class="kpi-chip p0" onclick="quickFilter('sev', 'P0')"><span>P0</span><span class="k-num" id="kpi-p0">0</span></div>
+          <div class="kpi-chip p1" onclick="quickFilter('sev', 'P1')"><span>P1</span><span class="k-num" id="kpi-p1">0</span></div>
+          <div class="kpi-chip todo" onclick="quickFilter('wf', 'pending_confirm')"><span>待处理</span><span class="k-num" id="kpi-todo">0</span></div>
+          <div class="kpi-chip need" onclick="quickFilter('wf', 'need_fix')"><span>已建单待改</span><span class="k-num" id="kpi-need">0</span></div>
+          <div class="kpi-chip fixed" onclick="quickFilter('wf', 'wait_verify')"><span>已改待验</span><span class="k-num" id="kpi-wait">0</span></div>
+          <div class="kpi-chip done" onclick="quickFilter('wf', 'closed')"><span>已关闭</span><span class="k-num" id="kpi-closed">0</span></div>
+        </div>
+        <div class="sync-pill" title="Mac 打包机定时刷新 Jira 状态与本地 Git 合入/进包记录">
+          <span id="sync-status-txt">🔄 Jira/Git：等待同步</span>
+          <button class="f-btn" style="border:1px solid var(--glass-border)" onclick="triggerJiraGitSync()">↻ 立即刷新</button>
+        </div>
+      </div>
+
+      <div class="filter-bar">
+        <div class="filter-group" title="按严重度筛选（多选，自动记录到本地）">
+          <button class="f-btn active" data-sev="all" onclick="toggleSev('all')">全部</button>
+          <button class="f-btn sev-p0" data-sev="P0" onclick="toggleSev('P0')">P0</button>
+          <button class="f-btn sev-p1" data-sev="P1" onclick="toggleSev('P1')">P1</button>
+          <button class="f-btn sev-p2" data-sev="P2" onclick="toggleSev('P2')">P2</button>
+          <button class="f-btn sev-p3" data-sev="P3" onclick="toggleSev('P3')">P3</button>
+        </div>
+
+        <select class="f-select" id="f-wf" onchange="onFilterChange()" title="按修改状态筛选">
+          <option value="all">修改状态：全部</option>
+          <option value="pending_confirm">⏳ 待处理</option>
+          <option value="need_fix">🛠 已建单待修改</option>
+          <option value="fixing">🔧 修改中</option>
+          <option value="wait_verify">🧪 已修改待复验</option>
+          <option value="closed">✅ 已复验关闭</option>
+          <option value="no_fix">➖ 不需要修改</option>
+        </select>
+
+        <select class="f-select" id="f-sub" onchange="onFilterChange()" title="按是否建单筛选">
+          <option value="all">是否提交：全部</option>
+          <option value="yes">📤 已建单</option>
+          <option value="no">📝 未建单</option>
+        </select>
+
+        <select class="f-select" id="f-mod" onchange="onFilterChange()" title="按模块筛选">
+          <option value="all">全部模块</option>
+        </select>
+
+        <input class="f-input" id="f-search" type="search" placeholder="搜索编号 / 描述 / Jira / 备注…" oninput="onFilterChange()" />
+
+        <select class="f-select" id="f-sort" onchange="onFilterChange()" title="排序方式">
+          <option value="sev">严重度优先</option>
+          <option value="newest">最新发现优先</option>
+          <option value="id_asc">编号正序</option>
+        </select>
+
+        <div class="filter-meta">
+          <span>显示 <strong id="vis-count">0</strong> / <span id="tot-count">0</span></span>
+          <button class="f-btn" style="border:1px solid var(--glass-border)" onclick="selectUnsubmittedTodo()">☑ 勾选未建单项</button>
+          <button class="f-btn" style="border:1px solid var(--glass-border)" onclick="resetAllFilters()">重置筛选</button>
+        </div>
+      </div>
+
+      <div class="grid-scroll" id="grid-scroll">
+        <div class="issue-grid" id="issue-grid"></div>
+        <div class="empty-box" id="empty-box" style="display:none">暂无匹配的问题记录</div>
+      </div>
+    </section>
+
+    <!-- TAB 2: DEVICES & PATROL RUNS -->
+    <section class="view-section" id="view-runs">
+      <div class="runs-wrap">
+        <div class="dev-section">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+            <span style="font-size:13.5px;font-weight:700">🟢 实时在线跑测设备（由 qa-patrol-sync Skill 自动上下线）</span>
+            <span style="font-size:11.5px;color:var(--text-dim)">开始跑测自动上线 · 30s 心跳保活 · 停止即下线（90s 超时自动清理）</span>
+          </div>
+          <div class="device-bar" id="device-bar"></div>
+        </div>
+        <div class="runs-grid" id="runs-grid"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- RIGHT FROSTED DETAIL DRAWER -->
+  <aside class="detail-drawer" id="detail-drawer" aria-label="问题详情面板"></aside>
+</div>
+
+<!-- FLOATING BATCH ACTION BAR -->
+<div class="batch-bar" id="batch-bar">
+  <span class="batch-count">已多选 <span id="batch-cnt">0</span> 项</span>
+  <button class="btn-cta" onclick="openBatchBugModal()">🚀 一键批量建 Bug 单</button>
+  <button class="icon-btn" onclick="batchMarkNoFix()">✕ 批量标为不需要修改</button>
+  <button class="icon-btn" onclick="selectAllVisible()">全选当前未建单</button>
+  <button class="icon-btn" onclick="clearChecked()">取消多选</button>
+</div>
+
+<!-- APPLE LIQUID GLASS CONFIRM & AI SUBMIT SHEET -->
+<div class="modal-backdrop" id="bug-modal-bg" onclick="if(event.target===this && !app.bugSubmitting) closeBugModal()">
+  <div class="sheet-card">
+    <div class="sheet-head">
+      <div class="sheet-head-left">
+        <div class="sheet-orb" id="bug-modal-orb">✨</div>
+        <div>
+          <div class="sheet-title" id="bug-modal-title">确认提交建单</div>
+          <div class="sheet-sub" id="bug-modal-sub">AI 将先检索 Jira 查重，无重复后自动建单</div>
+        </div>
+      </div>
+      <button class="sheet-close" onclick="closeBugModal()" title="关闭">✕</button>
+    </div>
+    <div class="sheet-body" id="bug-modal-body"></div>
+    <div class="sheet-foot" id="bug-modal-actions"></div>
+  </div>
+</div>
+
+<!-- NOTIFICATION CENTER -->
+<div class="notif-panel" id="notif-panel">
+  <div class="notif-head">
+    <span>🔔 通知中心</span>
+    <div style="display:flex;gap:6px">
+      <button class="f-btn" onclick="markAllNotifRead()">全部已读</button>
+      <button class="mini-btn" onclick="toggleNotifPanel(false)">✕</button>
+    </div>
+  </div>
+  <div class="notif-tools">
+    <span id="desktop-notif-status">桌面通知：未开启</span>
+    <button class="f-btn" style="border:1px solid var(--glass-border)" onclick="requestDesktopNotif()">授权桌面通知</button>
+  </div>
+  <div class="notif-list" id="notif-list"></div>
+</div>
+
+<!-- CODEX AI COPILOT -->
+<aside class="ai-panel" id="ai-panel" aria-label="Codex AI 助手">
+  <div class="ai-head">
+    <span>✨ Codex CLI 平台助手</span>
+    <button class="mini-btn" onclick="toggleAiPanel(false)">✕</button>
+  </div>
+  <div class="ai-quick-bar">
+    <button class="ai-chip" onclick="askAiPreset('请生成当前巡检的风险摘要与优先处理建议')">📊 风险摘要</button>
+    <button class="ai-chip" onclick="askAiPreset('哪些 P0/P1 问题还没有建单？请列出清单')">🔥 未建单高优项</button>
+    <button class="ai-chip" onclick="selectUnsubmittedTodo(); toggleAiPanel(false); openBatchBugModal();">🚀 勾选未建单 → 批量建单</button>
+  </div>
+  <div class="ai-chat" id="ai-chat"></div>
+  <div class="ai-input-bar">
+    <input class="wf-text" id="ai-input" placeholder="问 Codex AI（结合当前问题库分析）…" onkeydown="if(event.key==='Enter') askAiFreeText()" />
+    <button class="btn-cta" style="padding:0 14px" onclick="askAiFreeText()">发送</button>
+  </div>
+</aside>
+
+<div class="toast-stack" id="toast-stack"></div>
+
+<div class="lightbox" id="lightbox" onclick="if(event.target===this) closeLightbox()">
+  <img id="lb-img" src="" alt="" />
+  <div class="lb-bar">
+    <button class="icon-btn" onclick="stepLightbox(-1)">◀ 上一张</button>
+    <span id="lb-cap"></span>
+    <button class="icon-btn" onclick="stepLightbox(1)">下一张 ▶</button>
+    <button class="icon-btn" onclick="closeLightbox()">关闭 (Esc)</button>
+  </div>
+</div>
+
+<script>
+const USER_PREFS_KEY = 'k1_qa_platform_user_prefs_v1';
+const NOTIF_READ_KEY = 'k1_qa_platform_read_notifs_v1';
+
+const app = {
+  issues: [],
+  runs: [],
+  devices: [],
+  notifs: [],
+  readNotifIds: new Set(),
+  sevs: new Set(),
+  checkedIds: new Set(),
+  lastCheckedId: null,
+  selectedId: null,
+  detailTab: 'overview',
+  gridDensity: 'standard',
+  glassTheme: 'dark',
+  runsRendered: false,
+  activeJobId: null,
+  activeJob: null,
+  pendingBugIds: [],
+  bugExtraNote: '',
+  bugSubmitting: false,
+  lbList: [],
+  lbIdx: 0,
+};
+
+function esc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function primaryModule(mod) {
+  const s = String(mod || '未分类').trim();
+  return (s.split('/')[0] || s).trim() || '未分类';
+}
+
+function issueNum(id) {
+  const m = String(id || '').match(/(\d+)/);
+  return m ? Number(m[1]) : 99999;
+}
+
+// Local User Preferences (Filters, Sort, Density, Glass Theme)
+function loadUserPrefs() {
+  try { return JSON.parse(localStorage.getItem(USER_PREFS_KEY) || 'null'); } catch { return null; }
+}
+function saveUserPrefs() {
+  try {
+    localStorage.setItem(USER_PREFS_KEY, JSON.stringify({
+      sevs: [...app.sevs],
+      wf: document.getElementById('f-wf')?.value || 'all',
+      sub: document.getElementById('f-sub')?.value || 'all',
+      mod: document.getElementById('f-mod')?.value || 'all',
+      search: document.getElementById('f-search')?.value || '',
+      sort: document.getElementById('f-sort')?.value || 'sev',
+      gridDensity: app.gridDensity,
+      glassTheme: app.glassTheme,
+    }));
+  } catch {}
+}
+function loadReadNotifs() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(NOTIF_READ_KEY) || '[]');
+    if (Array.isArray(arr)) app.readNotifIds = new Set(arr);
+  } catch {}
+}
+function saveReadNotifs() {
+  try { localStorage.setItem(NOTIF_READ_KEY, JSON.stringify([...app.readNotifIds].slice(-120))); } catch {}
+}
+
+function applyUserFilterPrefs(prefs) {
+  if (!prefs) return;
+  if (Array.isArray(prefs.sevs)) {
+    app.sevs = new Set(prefs.sevs.filter(s => ['P0', 'P1', 'P2', 'P3'].includes(s)));
+    document.querySelectorAll('[data-sev]').forEach(b => {
+      const v = b.dataset.sev;
+      b.classList.toggle('active', v === 'all' ? app.sevs.size === 0 : app.sevs.has(v));
+    });
+  }
+  const setSel = (id, val) => {
+    const el = document.getElementById(id);
+    if (el && val !== undefined && [...el.options].some(o => o.value === val)) el.value = val;
+  };
+  setSel('f-wf', prefs.wf);
+  setSel('f-sub', prefs.sub);
+  setSel('f-mod', prefs.mod);
+  setSel('f-sort', prefs.sort);
+  const sEl = document.getElementById('f-search');
+  if (sEl && typeof prefs.search === 'string') sEl.value = prefs.search;
+}
+
+function applyGlassTheme(theme, skipSave) {
+  app.glassTheme = theme === 'light' ? 'light' : 'dark';
+  document.body.classList.toggle('theme-light', app.glassTheme === 'light');
+  const ic = document.getElementById('theme-icon');
+  if (ic) ic.textContent = app.glassTheme === 'light' ? '☀️' : '🌙';
+  if (!skipSave) saveUserPrefs();
+}
+function toggleGlassTheme() { applyGlassTheme(app.glassTheme === 'light' ? 'dark' : 'light'); }
+
+function setGridDensity(dens, skipSave) {
+  app.gridDensity = dens === 'compact' ? 'compact' : 'standard';
+  document.getElementById('dens-std').classList.toggle('active', app.gridDensity === 'standard');
+  document.getElementById('dens-cmp').classList.toggle('active', app.gridDensity === 'compact');
+  document.getElementById('issue-grid').classList.toggle('compact', app.gridDensity === 'compact');
+  if (!skipSave) saveUserPrefs();
+}
+
+function getWorkflow(it) {
+  const submitted = Boolean(it.submitted || it.jira);
+  const jira = it.jira || '';
+  const confirmFix = submitted ? 'need_fix' : (it.confirmFix || 'none');
+  const fixState = it.fixState || 'unfixed';
+  const verified = Boolean(it.verified);
+
+  let overallCode = 'pending_confirm', overallLabel = '待处理', overallColor = 'c-yellow', overallHl = '';
+  if (!submitted && confirmFix === 'no_fix') {
+    overallCode = 'no_fix'; overallLabel = '不需要修改'; overallColor = 'c-gray';
+  } else if (verified) {
+    overallCode = 'closed'; overallLabel = '已复验关闭'; overallColor = 'c-green'; overallHl = 'hl-done';
+  } else if (fixState === 'fixed') {
+    overallCode = 'wait_verify'; overallLabel = '已修改待复验'; overallColor = 'c-cyan'; overallHl = 'hl-wait';
+  } else if (fixState === 'fixing') {
+    overallCode = 'fixing'; overallLabel = '程序修改中'; overallColor = 'c-purple';
+  } else if (submitted) {
+    overallCode = 'need_fix'; overallLabel = '已建单待修改'; overallColor = 'c-orange'; overallHl = 'hl-need';
+  } else if (confirmFix === 'need_fix') {
+    overallCode = 'pending_confirm'; overallLabel = '待建单'; overallColor = 'c-orange';
+  }
+
+  return { submitted, jira, confirmFix, fixState, verified, overallCode, overallLabel, overallColor, overallHl };
+}
+
+// API helper
+async function apiPost(url, payload) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload || {}),
+  });
+  const data = await res.json();
+  if (!res.ok || data.ok === false) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+// Navigation & Filters
+function switchView(v) {
+  document.querySelectorAll('.nav-tab').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+  document.querySelectorAll('.view-section').forEach(s => s.classList.toggle('active', s.id === 'view-' + v));
+  if (v === 'runs') {
+    renderDeviceBar();
+    if (!app.runsRendered) renderRunsGrid();
+  }
+  const drawer = document.getElementById('detail-drawer');
+  if (v !== 'issues') drawer.classList.remove('open');
+  else if (app.selectedId) drawer.classList.add('open');
+}
+
+function onFilterChange() { saveUserPrefs(); renderGrid(); }
+function toggleSev(sev) {
+  if (sev === 'all') app.sevs.clear();
+  else if (app.sevs.has(sev)) app.sevs.delete(sev);
+  else app.sevs.add(sev);
+  document.querySelectorAll('[data-sev]').forEach(b => {
+    const v = b.dataset.sev;
+    b.classList.toggle('active', v === 'all' ? app.sevs.size === 0 : app.sevs.has(v));
+  });
+  saveUserPrefs(); renderGrid();
+}
+function quickFilter(kind, val) {
+  resetAllFilters(true);
+  if (kind === 'sev') {
+    app.sevs.add(val);
+    document.querySelectorAll('[data-sev]').forEach(b => b.classList.toggle('active', b.dataset.sev === val));
+  } else if (kind === 'wf') {
+    document.getElementById('f-wf').value = val;
+  }
+  saveUserPrefs(); renderGrid();
+}
+function resetAllFilters(silent) {
+  app.sevs.clear();
+  document.querySelectorAll('[data-sev]').forEach(b => b.classList.toggle('active', b.dataset.sev === 'all'));
+  document.getElementById('f-wf').value = 'all';
+  document.getElementById('f-sub').value = 'all';
+  document.getElementById('f-mod').value = 'all';
+  document.getElementById('f-search').value = '';
+  if (!silent) { saveUserPrefs(); renderGrid(); }
+}
+
+function populateModules() {
+  const sel = document.getElementById('f-mod');
+  const prev = sel.value;
+  const counts = {};
+  app.issues.forEach(it => { const m = primaryModule(it.module); counts[m] = (counts[m] || 0) + 1; });
+  const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  sel.innerHTML = `<option value="all">全部模块 (${app.issues.length})</option>` +
+    sorted.map(([m, c]) => `<option value="${esc(m)}">${esc(m)} (${c})</option>`).join('');
+  if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+}
+
+function getFilteredIssues() {
+  const wfFilter = document.getElementById('f-wf').value;
+  const subFilter = document.getElementById('f-sub').value;
+  const modFilter = document.getElementById('f-mod').value;
+  const q = document.getElementById('f-search').value.trim().toLowerCase();
+  const sortVal = document.getElementById('f-sort').value;
+  const sevRank = { P0: 0, P1: 1, P2: 2, P3: 3 };
+
+  const list = app.issues.filter(it => {
+    const wf = getWorkflow(it);
+    if (app.sevs.size && !app.sevs.has(String(it.severity || 'P2').toUpperCase())) return false;
+    if (wfFilter !== 'all' && wf.overallCode !== wfFilter) return false;
+    if (subFilter === 'yes' && !wf.submitted) return false;
+    if (subFilter === 'no' && wf.submitted) return false;
+    if (modFilter !== 'all' && primaryModule(it.module) !== modFilter) return false;
+    if (q) {
+      const hay = [it.id, it.title, it.module, it.summary, wf.jira, it.note, it.apkVersion].join(' ').toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  list.sort((a, b) => {
+    if (sortVal === 'sev') {
+      const d = (sevRank[a.severity] ?? 2) - (sevRank[b.severity] ?? 2);
+      if (d !== 0) return d;
+      return issueNum(b.id) - issueNum(a.id);
+    }
+    if (sortVal === 'newest') return issueNum(b.id) - issueNum(a.id);
+    return issueNum(a.id) - issueNum(b.id);
+  });
+  return list;
+}
+
+function updateKPIs() {
+  let p0 = 0, p1 = 0, todo = 0, need = 0, wait = 0, closed = 0;
+  app.issues.forEach(it => {
+    if (it.severity === 'P0') p0++;
+    if (it.severity === 'P1') p1++;
+    const wf = getWorkflow(it);
+    if (wf.overallCode === 'pending_confirm') todo++;
+    else if (wf.overallCode === 'need_fix' || wf.overallCode === 'fixing') need++;
+    else if (wf.overallCode === 'wait_verify') wait++;
+    else if (wf.overallCode === 'closed') closed++;
+  });
+  document.getElementById('kpi-p0').textContent = p0;
+  document.getElementById('kpi-p1').textContent = p1;
+  document.getElementById('kpi-todo').textContent = todo;
+  document.getElementById('kpi-need').textContent = need;
+  document.getElementById('kpi-wait').textContent = wait;
+  document.getElementById('kpi-closed').textContent = closed;
+  document.getElementById('nav-cnt-issues').textContent = app.issues.length;
+  document.getElementById('tot-count').textContent = app.issues.length;
+}
+
+function renderTileHTML(it) {
+  const wf = getWorkflow(it);
+  const sev = String(it.severity || 'P2').toUpperCase();
+  const shots = it.screenshots || [];
+  const cover = shots[0];
+  const coverSrc = cover ? (cover.thumb || cover.rel) : '';
+  const mod = primaryModule(it.module);
+  const isChecked = !wf.submitted && app.checkedIds.has(it.id);
+
+  const confirmTxt = wf.submitted ? '✓ 已建单跟进' : (wf.confirmFix === 'no_fix' ? '✕ 不需要修改' : (wf.confirmFix === 'need_fix' ? '待建单' : '待确认'));
+  const confirmCls = wf.submitted ? 'c-blue' : (wf.confirmFix === 'no_fix' ? 'c-gray' : (wf.confirmFix === 'need_fix' ? 'c-orange' : 'c-yellow'));
+  const subTxt = wf.submitted ? (wf.jira ? `已建单 · ${wf.jira}` : '✓ 已建单') : '未建单';
+  const subCls = wf.submitted ? 'c-blue' : 'c-gray';
+  const fixTxt = wf.fixState === 'fixed' ? '✓ 已修改' : wf.fixState === 'fixing' ? '修改中' : '未修改';
+  const fixCls = wf.fixState === 'fixed' ? 'c-green' : wf.fixState === 'fixing' ? 'c-purple' : 'c-gray';
+
+  return `
+    <article class="tile sev-${esc(sev)} ${app.selectedId === it.id ? 'selected' : ''} ${isChecked ? 'checked' : ''}" data-id="${esc(it.id)}" onclick="openDetail('${esc(it.id)}')">
+      <div class="tile-cover">
+        ${coverSrc
+          ? `<img src="${esc(coverSrc)}" alt="${esc(cover.caption || '')}" loading="lazy" decoding="async" />`
+          : `<div class="tile-cover-placeholder"><span style="font-size:22px">📱</span><span>${esc(mod)}</span></div>`
+        }
+        <div class="tile-check-wrap" ${wf.submitted ? '' : `onclick="toggleCheck('${esc(it.id)}', event)"`}>
+          ${wf.submitted
+            ? `<div class="tile-submitted-lock" title="已建单：${esc(wf.jira || '已提交')}">✓</div>`
+            : `<div class="tile-check" title="勾选以批量建单（支持 Shift 连选）">${isChecked ? '✓' : ''}</div>`
+          }
+        </div>
+        <div class="cover-top">
+          <span class="pill-id">${esc(it.id)}</span>
+          <span class="sev-tag ${esc(sev)}">${esc(sev)}</span>
+        </div>
+        <div class="cover-bottom">
+          <span class="mod-pill" title="${esc(it.module)}">${esc(mod)}</span>
+          ${shots.length ? `<span class="shot-pill">📷 ${shots.length}</span>` : ''}
+        </div>
+      </div>
+      <div class="tile-body">
+        <div class="tile-title" title="${esc(it.title)}">${esc(it.title)}</div>
+        <div class="status-grid">
+          <div class="st-cell ${wf.overallHl}"><span class="st-lbl">修改状态</span><span class="st-val ${wf.overallColor}">${esc(wf.overallLabel)}</span></div>
+          <div class="st-cell ${wf.submitted ? 'hl-sub' : ''}"><span class="st-lbl">确认是否修改</span><span class="st-val ${confirmCls}">${esc(confirmTxt)}</span></div>
+          <div class="st-cell ${wf.submitted ? 'hl-sub' : ''}"><span class="st-lbl">是否提交</span><span class="st-val ${subCls}" title="${esc(subTxt)}">${esc(subTxt)}</span></div>
+          <div class="st-cell ${wf.fixState === 'fixed' ? 'hl-done' : ''}"><span class="st-lbl">是否修改</span><span class="st-val ${fixCls}">${esc(fixTxt)}</span></div>
+        </div>
+        <div class="tile-foot">
+          <span>${esc((it.foundAt || '').slice(5) || '刚刚')}</span>
+          ${it.gitSync && it.gitSync.label
+            ? `<span class="git-tag ${it.gitSync.inApk ? 'in-apk' : ''}" title="${esc(it.gitSync.detail || '')}">${esc(it.gitSync.label)}</span>`
+            : (it.note ? `<span class="note-dot" title="${esc(it.note)}">✎ ${esc(it.note)}</span>` : `<span>${esc((it.apkVersion || '').split(' ')[0] || '')}</span>`)}
+        </div>
+      </div>
+    </article>`;
+}
+
+function renderGrid() {
+  updateKPIs();
+  const list = getFilteredIssues();
+  document.getElementById('vis-count').textContent = list.length;
+  const grid = document.getElementById('issue-grid');
+  grid.classList.toggle('has-selection', app.checkedIds.size > 0);
+  const empty = document.getElementById('empty-box');
+  if (!list.length) { grid.innerHTML = ''; empty.style.display = 'block'; updateBatchBar(); return; }
+  empty.style.display = 'none';
+  grid.innerHTML = list.map(renderTileHTML).join('');
+  updateBatchBar();
+}
+
+function patchTileInPlace(id) {
+  updateKPIs();
+  const it = app.issues.find(x => x.id === id);
+  const el = document.querySelector(`#issue-grid .tile[data-id="${CSS.escape(id)}"]`);
+  if (!it || !el || document.getElementById('f-wf').value !== 'all' || document.getElementById('f-sub').value !== 'all') {
+    renderGrid(); return;
+  }
+  const tmp = document.createElement('div');
+  tmp.innerHTML = renderTileHTML(it).trim();
+  el.replaceWith(tmp.firstElementChild);
+  updateBatchBar();
+}
+
+function upsertIssueInState(issue) {
+  const idx = app.issues.findIndex(x => x.id === issue.id);
+  if (idx >= 0) app.issues[idx] = issue;
+  else app.issues.unshift(issue);
+  if (issue.submitted) app.checkedIds.delete(issue.id);
+  populateModules();
+  patchTileInPlace(issue.id);
+  if (app.selectedId === issue.id) openDetail(issue.id);
+}
+
+// Right Split Detail Panel
+function buildDetailHTML(it) {
+  const wf = getWorkflow(it);
+  const sev = String(it.severity || 'P2').toUpperCase();
+  const shots = it.screenshots || [];
+  const steps = it.steps || [];
+  const historyList = it.history || [];
+
+  let tabBody = '';
+  if (app.detailTab === 'overview') {
+    tabBody = `
+      ${shots.length ? `
+        <div class="sec-block">
+          <div class="sec-title">实机截图证据（点击放大原图）</div>
+          <div class="shot-strip">
+            ${shots.map((s, idx) => `
+              <figure class="shot-item" onclick="openLightboxForIssue('${esc(it.id)}', ${idx})">
+                <img src="${esc(s.thumb || s.rel)}" alt="${esc(s.caption || '')}" loading="lazy" decoding="async" />
+                <figcaption>${esc(s.caption || '')}</figcaption>
+              </figure>`).join('')}
+          </div>
+        </div>` : ''}
+      <div class="sec-block"><div class="sec-title">现象概要</div><div class="sec-card">${esc(it.summary || '暂无补充说明')}</div></div>
+      ${it.suggestion ? `<div class="sec-block"><div class="sec-title">修复建议</div><div class="sec-card">${esc(it.suggestion)}</div></div>` : ''}
+    `;
+  } else if (app.detailTab === 'tech') {
+    tabBody = `
+      ${steps.length ? `<div class="sec-block"><div class="sec-title">复现步骤</div><div class="sec-card"><ol class="steps-ol">${steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol></div></div>` : ''}
+      ${it.evidence ? `<div class="sec-block"><div class="sec-title">日志 / 源码证据</div><div class="sec-card mono">${esc(it.evidence)}</div></div>` : ''}
+      <div class="sec-block"><div class="sec-title">包体与研发信息</div><div class="sec-card">APK：${esc(it.apkVersion || '—')}\n分支：${esc(it.branchStatus || '—')}\n模块：${esc(it.module || '—')}${it.jiraAssignee ? `\nJira 经办人：${esc(it.jiraAssignee)}` : ''}${it.jiraFixVersion ? `\n修复版本：${esc(it.jiraFixVersion)}` : ''}</div></div>
+    `;
+  } else {
+    tabBody = `<div class="sec-block"><div class="sec-title">变更时间轴</div><div class="timeline">${historyList.map(h => `<div class="tl-item"><span class="tl-dot"></span><div><div>${esc(h.text)}</div><div class="tl-time">${esc(h.time)}</div></div></div>`).join('') || '<div class="sec-card">暂无变更记录</div>'}</div></div>`;
+  }
+
+  const jiraBadge = wf.jira
+    ? (it.jiraUrl ? `<a class="pill-id c-blue" href="${esc(it.jiraUrl)}" target="_blank" rel="noopener" style="text-decoration:none">🔗 ${esc(wf.jira)}</a>` : `<span class="pill-id c-blue">✓ 已建单 · ${esc(wf.jira)}</span>`)
+    : '';
+
+  return `
+    <div class="detail-head">
+      <div class="detail-head-top">
+        <div class="detail-badges">
+          <span class="pill-id">${esc(it.id)}</span>
+          <span class="sev-tag ${esc(sev)}">${esc(sev)}</span>
+          <span class="pill-id ${wf.overallColor}" style="border-color:currentColor">${esc(wf.overallLabel)}</span>
+          ${jiraBadge}
+        </div>
+        <div class="detail-nav-btns">
+          <button class="mini-btn" onclick="stepIssue(-1)" title="上一条 (↑)">↑</button>
+          <button class="mini-btn" onclick="stepIssue(1)" title="下一条 (↓)">↓</button>
+          <button class="mini-btn" onclick="closeDetail()" title="关闭 (Esc)">✕</button>
+        </div>
+      </div>
+      <h2 class="detail-title">${esc(it.title)}</h2>
+      <div class="detail-meta">
+        <div style="display:flex;flex-wrap:wrap;gap:10px"><span>📦 ${esc(it.module || '未分类')}</span><span>🕒 ${esc(it.foundAt || '—')}</span></div>
+        ${wf.submitted ? '' : `<button class="btn-cta" style="height:29px;padding:0 12px;font-size:12px" onclick="openSingleBugModal('${esc(it.id)}')">🚀 一键建 Bug 单</button>`}
+      </div>
+    </div>
+
+    <div class="workflow-box">
+      ${wf.submitted ? `
+        <div class="wf-row">
+          <span class="wf-label">Jira / Git 自动同步</span>
+          <div class="wf-btns">
+            <span class="pill-id ${wf.overallColor}" style="border-color:currentColor">${esc(it.jiraStatus || wf.overallLabel)}</span>
+            ${it.gitSync && it.gitSync.label ? `<span class="git-tag ${it.gitSync.inApk ? 'in-apk' : ''}" title="${esc(it.gitSync.detail || '')}">${esc(it.gitSync.label)}</span>` : ''}
+            <button class="wf-btn" onclick="triggerJiraGitSync(['${esc(it.id)}'])">↻ 刷新状态</button>
+          </div>
+        </div>
+      ` : `
+        <div class="wf-row">
+          <span class="wf-label">确认处理</span>
+          <div class="wf-btns">
+            <button class="btn-cta" style="height:29px;padding:0 12px;font-size:12px" onclick="openSingleBugModal('${esc(it.id)}')">🚀 一键建 Bug 单</button>
+            ${wf.confirmFix === 'no_fix'
+              ? `<button class="wf-btn active-gray" onclick="updateWorkflowRemote('${esc(it.id)}',{confirmFix:'none',actionText:'撤销不需要修改'})">✕ 已标不需要修改（点击撤销）</button>`
+              : `<button class="wf-btn" onclick="updateWorkflowRemote('${esc(it.id)}',{confirmFix:'no_fix',actionText:'确认：不需要修改'})">✕ 不需要修改</button>`
+            }
+          </div>
+        </div>
+      `}
+      <div class="wf-input-row">
+        <input class="wf-text" id="wf-note-${esc(it.id)}" value="${esc(it.note || '')}" placeholder="填写同步备注（按回车保存）…" onkeydown="if(event.key==='Enter') saveNote('${esc(it.id)}')" />
+        <button class="wf-btn active-blue" onclick="saveNote('${esc(it.id)}')">保存备注</button>
+      </div>
+    </div>
+
+    <div class="detail-tabs">
+      <button class="d-tab ${app.detailTab==='overview'?'active':''}" onclick="setDetailTab('overview')">截图与概要</button>
+      <button class="d-tab ${app.detailTab==='tech'?'active':''}" onclick="setDetailTab('tech')">复现步骤与日志</button>
+      <button class="d-tab ${app.detailTab==='history'?'active':''}" onclick="setDetailTab('history')">变更记录 (${historyList.length})</button>
+    </div>
+    <div class="detail-scroll">${tabBody}</div>
+  `;
+}
+
+function openDetail(id) {
+  const it = app.issues.find(x => x.id === id);
+  if (!it) return;
+  app.selectedId = id;
+  const drawer = document.getElementById('detail-drawer');
+  drawer.innerHTML = buildDetailHTML(it);
+  drawer.classList.add('open');
+  document.querySelectorAll('#issue-grid .tile').forEach(t => t.classList.toggle('selected', t.dataset.id === id));
+}
+function closeDetail() {
+  app.selectedId = null;
+  document.getElementById('detail-drawer').classList.remove('open');
+  document.querySelectorAll('#issue-grid .tile.selected').forEach(t => t.classList.remove('selected'));
+}
+function setDetailTab(tab) { app.detailTab = tab; if (app.selectedId) openDetail(app.selectedId); }
+function stepIssue(delta) {
+  const list = getFilteredIssues();
+  if (!list.length) return;
+  const idx = list.findIndex(x => x.id === app.selectedId);
+  const next = list[(idx + delta + list.length) % list.length];
+  if (next) openDetail(next.id);
+}
+
+async function updateWorkflowRemote(id, payload) {
+  try {
+    const res = await apiPost(`/api/issues/${encodeURIComponent(id)}/workflow`, payload);
+    if (res.issue) upsertIssueInState(res.issue);
+  } catch (e) {
+    showToast({ title: '更新失败', desc: e.message }, 't-red');
+  }
+}
+
+function saveNote(id) {
+  const inp = document.getElementById('wf-note-' + id);
+  if (!inp) return;
+  const val = inp.value.trim();
+  updateWorkflowRemote(id, { note: val, actionText: val ? `更新备注「${val.slice(0, 24)}」` : '清空备注' });
+}
+
+// Multi-select
+function syncCheckUI() {
+  document.getElementById('issue-grid').classList.toggle('has-selection', app.checkedIds.size > 0);
+  document.querySelectorAll('#issue-grid .tile').forEach(t => {
+    const chk = app.checkedIds.has(t.dataset.id);
+    t.classList.toggle('checked', chk);
+    const box = t.querySelector('.tile-check');
+    if (box) box.textContent = chk ? '✓' : '';
+  });
+  updateBatchBar();
+}
+function toggleCheck(id, ev) {
+  if (ev) ev.stopPropagation();
+  const it = app.issues.find(x => x.id === id);
+  if (it && getWorkflow(it).submitted) return;
+  const list = getFilteredIssues().filter(x => !getWorkflow(x).submitted).map(x => x.id);
+  if (ev && ev.shiftKey && app.lastCheckedId && list.includes(app.lastCheckedId) && list.includes(id)) {
+    const [lo, hi] = [list.indexOf(app.lastCheckedId), list.indexOf(id)].sort((a, b) => a - b);
+    for (let i = lo; i <= hi; i++) app.checkedIds.add(list[i]);
+  } else {
+    if (app.checkedIds.has(id)) app.checkedIds.delete(id);
+    else app.checkedIds.add(id);
+    app.lastCheckedId = id;
+  }
+  syncCheckUI();
+}
+function selectAllVisible() { getFilteredIssues().forEach(it => { if (!getWorkflow(it).submitted) app.checkedIds.add(it.id); }); syncCheckUI(); }
+function selectUnsubmittedTodo() {
+  app.checkedIds.clear();
+  getFilteredIssues().forEach(it => { const wf = getWorkflow(it); if (!wf.submitted && wf.confirmFix !== 'no_fix') app.checkedIds.add(it.id); });
+  syncCheckUI();
+  if (!app.checkedIds.size) showToast({ title: '暂无未建单项', desc: '当前筛选下没有可建单的问题' });
+}
+function clearChecked() { app.checkedIds.clear(); app.lastCheckedId = null; syncCheckUI(); }
+function updateBatchBar() {
+  document.getElementById('batch-cnt').textContent = app.checkedIds.size;
+  document.getElementById('batch-bar').classList.toggle('show', app.checkedIds.size > 0);
+}
+async function batchMarkNoFix() {
+  const ids = [...app.checkedIds];
+  if (!ids.length) return;
+  try {
+    await apiPost('/api/issues/batch-no-fix', { ids });
+    clearChecked();
+  } catch (e) {
+    showToast({ title: '批量更新失败', desc: e.message }, 't-red');
+  }
+}
+
+// Apple Liquid Glass Confirm & AI Submit Sheet
+function openSingleBugModal(id) { openBugModalForIds([id]); }
+function openBatchBugModal() {
+  const ids = [...app.checkedIds].filter(id => { const it = app.issues.find(x => x.id === id); return it && !getWorkflow(it).submitted; });
+  if (!ids.length) { showToast({ title: '无可建单项', desc: '请先勾选未建单的问题' }); return; }
+  openBugModalForIds(ids);
+}
+function openBugModalForIds(ids) {
+  app.pendingBugIds = ids.filter(id => app.issues.some(x => x.id === id));
+  if (!app.pendingBugIds.length) return;
+  app.activeJobId = null;
+  app.activeJob = null;
+  app.bugSubmitting = false;
+  app.bugExtraNote = '';
+  document.getElementById('bug-modal-orb').textContent = '✨';
+  document.getElementById('bug-modal-title').textContent =
+    app.pendingBugIds.length > 1 ? `确认批量提交 ${app.pendingBugIds.length} 条建单` : `确认提交 ${app.pendingBugIds[0]} 建单`;
+  document.getElementById('bug-modal-sub').textContent = 'AI 将先检索 Jira 查重，无重复后自动建单并上传截图';
+  renderBugSheet();
+  document.getElementById('bug-modal-bg').classList.add('open');
+}
+
+function renderBugSheet() {
+  const body = document.getElementById('bug-modal-body');
+  const actions = document.getElementById('bug-modal-actions');
+
+  if (!app.activeJob) {
+    actions.classList.remove('single');
+    const items = app.pendingBugIds.map(id => app.issues.find(x => x.id === id)).filter(Boolean);
+    body.innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:8px">
+        ${items.map((it, idx) => {
+          const shots = it.screenshots || [];
+          const cov = shots[0] ? (shots[0].thumb || shots[0].rel) : '';
+          return `
+            <div class="sheet-item">
+              ${cov ? `<img class="sheet-thumb" src="${esc(cov)}" alt="" decoding="async" />` : `<div class="sheet-thumb-ph">📱</div>`}
+              <div class="sheet-item-info">
+                <div class="sheet-item-meta">
+                  <span class="pill-id" style="padding:1px 6px;font-size:10.5px">${esc(it.id)}</span>
+                  <span class="sev-tag ${esc(it.severity)}" style="padding:1px 6px;font-size:10.5px">${esc(it.severity)}</span>
+                  <span>${esc(primaryModule(it.module))}</span>
+                  ${shots.length ? `<span>· ${shots.length} 图</span>` : ''}
+                </div>
+                <div class="sheet-item-title" title="${esc(it.title)}">${esc(it.title)}</div>
+              </div>
+              ${items.length > 1 ? `<button class="sheet-close" style="width:26px;height:26px;font-size:11px" onclick="app.pendingBugIds.splice(${idx},1);renderBugSheet()">✕</button>` : ''}
+            </div>`;
+        }).join('')}
+      </div>
+      <input class="sheet-input" value="${esc(app.bugExtraNote)}" oninput="app.bugExtraNote=this.value" placeholder="补充说明或指定经办人（选填，留空由 AI 判断）" />
+    `;
+    actions.innerHTML = `
+      <button class="sheet-btn ghost" onclick="closeBugModal()">取消</button>
+      <button class="sheet-btn primary" onclick="startAiSubmitBugs()">${items.length > 1 ? `确认提交 (${items.length})` : '确认提交'}</button>
+    `;
+    return;
+  }
+
+  // Real-time backend AI job progress
+  const job = app.activeJob;
+  body.innerHTML = (job.items || []).map(d => {
+    let pill = `<span class="ai-tag">${esc(d.statusText)}</span>`;
+    let extra = '';
+    if (d.stage === 'done') pill = `<span class="pill-id c-green" style="border-color:rgba(74,222,128,0.45)">✓ ${esc(d.createdJira || '已完成')}</span>`;
+    else if (d.stage === 'error') {
+      pill = `<span class="dup-warn" style="color:#fca5a5;border-color:rgba(248,113,113,0.45)">失败</span>`;
+      extra = `<div class="sheet-dup-box" style="color:#fca5a5">${esc(d.error || '执行异常')}</div>`;
+    } else if (d.stage === 'dup_found' && d.duplicate) {
+      pill = `<span class="dup-warn">疑似重复</span>`;
+      const dk = d.duplicate.duplicateKey || d.duplicate.duplicateIssueId || '';
+      extra = `
+        <div class="sheet-dup-box">
+          <span>相似单：<strong>${esc(dk)}</strong>（${esc(d.duplicate.reason || '')}）</span>
+          <div style="display:flex;gap:6px">
+            ${dk ? `<button class="wf-btn active-blue" onclick="linkJobDup('${esc(job.jobId)}','${esc(d.id)}','${esc(dk)}')">关联 ${esc(dk)}</button>` : ''}
+            <button class="wf-btn" onclick="forceJobCreate('${esc(job.jobId)}','${esc(d.id)}')">仍要新建</button>
+          </div>
+        </div>`;
+    }
+    return `
+      <div class="sheet-item" style="flex-direction:column;align-items:stretch;gap:4px">
+        <div style="display:flex;align-items:center;gap:10px">
+          ${d.cover ? `<img class="sheet-thumb" style="width:36px;height:36px" src="${esc(d.cover)}" alt="" />` : `<div class="sheet-thumb-ph" style="width:36px;height:36px">📱</div>`}
+          <div class="sheet-item-info">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+              <div class="sheet-item-meta">
+                <span class="pill-id" style="padding:1px 6px;font-size:10.5px">${esc(d.id)}</span>
+                <span class="sev-tag ${esc(d.severity)}" style="padding:1px 6px;font-size:10.5px">${esc(d.severity)}</span>
+              </div>
+              ${pill}
+            </div>
+            <div class="sheet-item-title">${esc(d.title)}</div>
+          </div>
+        </div>
+        ${extra}
+      </div>`;
+  }).join('');
+
+  actions.classList.add('single');
+  if (job.status === 'running') {
+    document.getElementById('bug-modal-orb').textContent = '🔍';
+    document.getElementById('bug-modal-title').textContent = 'AI 正在查重并建单…';
+    actions.innerHTML = `<button class="sheet-btn ghost" onclick="closeBugModal()">后台运行（完成后通知）</button>`;
+  } else {
+    app.bugSubmitting = false;
+    const hasDup = (job.items || []).some(x => x.stage === 'dup_found');
+    document.getElementById('bug-modal-orb').textContent = hasDup ? '⚠️' : '✅';
+    document.getElementById('bug-modal-title').textContent = hasDup ? '检测到疑似重复单，请确认' : 'AI 建单任务已结束';
+    actions.innerHTML = `<button class="sheet-btn primary" onclick="closeBugModal()">完成</button>`;
+  }
+}
+
+async function startAiSubmitBugs() {
+  if (!app.pendingBugIds.length || app.bugSubmitting) return;
+  app.bugSubmitting = true;
+  try {
+    const res = await apiPost('/api/ai/submit-bugs', { ids: app.pendingBugIds, extraNote: app.bugExtraNote });
+    app.activeJobId = res.job.jobId;
+    app.activeJob = res.job;
+    renderBugSheet();
+  } catch (e) {
+    app.bugSubmitting = false;
+    showToast({ title: '启动建单任务失败', desc: e.message }, 't-red');
+  }
+}
+async function linkJobDup(jobId, issueId, jiraKey) {
+  const res = await apiPost(`/api/ai/jobs/${encodeURIComponent(jobId)}/link`, { issueId, jiraKey });
+  app.activeJob = res.job;
+  renderBugSheet();
+}
+async function forceJobCreate(jobId, issueId) {
+  const res = await apiPost(`/api/ai/jobs/${encodeURIComponent(jobId)}/force`, { issueId });
+  app.activeJob = res.job;
+  renderBugSheet();
+}
+function closeBugModal() { document.getElementById('bug-modal-bg').classList.remove('open'); }
+
+// Jira + Git Sync
+async function triggerJiraGitSync(issueIds) {
+  const lbl = document.getElementById('sync-status-txt');
+  lbl.textContent = '🔄 正在同步 Jira / Git…';
+  try {
+    const res = await apiPost('/api/sync/refresh', issueIds ? { issueIds } : {});
+    lbl.textContent = `🔄 Jira/Git：${(res.syncedAt || '').slice(11, 16) || '已同步'}`;
+    if (res.changed && res.changed.length) {
+      showToast({ title: `同步完成（${res.changed.length} 条变更）`, desc: res.changed.join(', ') }, 't-green');
+    } else {
+      showToast({ title: 'Jira / Git 已刷新', desc: res.jiraConfigured ? `已核对 ${res.checked || 0} 条关联单` : 'Jira 凭据未配置（请在 Mac 配置 ~/.env.jira）' });
+    }
+  } catch (e) {
+    lbl.textContent = '🔄 同步异常';
+    showToast({ title: '同步失败', desc: e.message }, 't-red');
+  }
+}
+
+// Tab 2: Devices & Runs
+function renderDeviceBar() {
+  const online = app.devices.filter(d => d.status === 'online');
+  const navPill = document.getElementById('nav-online-dev');
+  navPill.textContent = `${online.length} 在线`;
+  navPill.style.background = online.length ? 'rgba(74,222,128,0.2)' : 'rgba(148,163,184,0.16)';
+  navPill.style.color = online.length ? '#4ade80' : '#94a3b8';
+
+  const bar = document.getElementById('device-bar');
+  if (!bar) return;
+  if (!app.devices.length) {
+    bar.innerHTML = '<div style="font-size:12.5px;color:var(--text-dim)">暂无已注册设备。在跑测电脑安装 <code>qa-patrol-sync</code> Skill 并执行 <code>qa_sync.py start</code> 即可自动上线。</div>';
+    return;
+  }
+  bar.innerHTML = app.devices.map(d => {
+    const isOn = d.status === 'online';
+    return `
+      <div class="dev-pill ${isOn ? '' : 'offline'}">
+        <span class="dot-live ${isOn ? '' : 'offline'}"></span>
+        <strong>${esc(d.name)}</strong>
+        <span style="font-size:11.5px;color:var(--text-dim)">· ${esc((d.apk || 'dev').replace('Kingdom_Guard.', ''))}${d.owner ? ' · ' + esc(d.owner) : ''} · ${isOn ? esc(d.focus || '巡检中') : '已下线 ' + esc((d.offlineAt || '').slice(5))}</span>
+      </div>`;
+  }).join('');
+}
+
+function renderRunsGrid() {
+  app.runsRendered = true;
+  document.getElementById('nav-cnt-runs').textContent = app.runs.length;
+  const grid = document.getElementById('runs-grid');
+  if (!app.runs.length) {
+    grid.innerHTML = '<div class="empty-box" style="grid-column:1/-1">暂无跑测轮次记录</div>';
+    return;
+  }
+  grid.innerHTML = app.runs.slice(0, 40).map(r => {
+    const shots = r.screenshots || [];
+    return `
+      <div class="run-card">
+        <div class="run-head">
+          <span class="run-round">Round #${esc(r.round)}</span>
+          <span style="font-size:11.5px;color:var(--text-faint)">${esc(r.time || '')}</span>
+        </div>
+        <div style="font-size:13px;font-weight:600">${esc(r.focus || '真机自动巡检')}</div>
+        <div class="run-res">${esc(r.result || r.details || '—')}</div>
+        ${shots.length ? `<div class="run-thumbs">${shots.map((s, si) => `<img src="${esc(s.thumb || s.rel)}" alt="${esc(s.caption || '')}" loading="lazy" decoding="async" onclick='openLightboxRaw(${JSON.stringify(shots)}, ${si})' />`).join('')}</div>` : ''}
+      </div>`;
+  }).join('');
+}
+
+// Notifications & Toast
+function addIncomingNotif(n, showPopup) {
+  if (!n || !n.id) return;
+  if (!app.notifs.some(x => x.id === n.id)) app.notifs.unshift(n);
+  if (app.notifs.length > 60) app.notifs.length = 60;
+  renderNotifs();
+  if (showPopup) {
+    showToast(n, n.color);
+    if ('Notification' in window && Notification.permission === 'granted') {
+      try {
+        const dn = new Notification(n.title, { body: n.desc || '' });
+        dn.onclick = () => { window.focus(); if (n.issueId) { switchView('issues'); openDetail(n.issueId); } };
+      } catch {}
+    }
+  }
+}
+function showToast(item, color) {
+  const stack = document.getElementById('toast-stack');
+  const el = document.createElement('div');
+  el.className = 'toast ' + (color || '');
+  el.innerHTML = `<div class="toast-title">${esc(item.title)}</div><div class="toast-desc">${esc(item.desc || '')}</div>`;
+  el.onclick = () => { if (item.issueId) { switchView('issues'); openDetail(item.issueId); } el.remove(); };
+  stack.appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; el.style.transition = '0.2s'; setTimeout(() => el.remove(), 220); }, 4500);
+}
+function renderNotifs() {
+  const unread = app.notifs.filter(n => !app.readNotifIds.has(n.id)).length;
+  const badge = document.getElementById('notif-badge');
+  badge.textContent = unread > 99 ? '99+' : String(unread);
+  badge.classList.toggle('hidden', unread === 0);
+  const list = document.getElementById('notif-list');
+  if (!app.notifs.length) {
+    list.innerHTML = '<div style="text-align:center;padding:28px;color:var(--text-faint);font-size:12px">暂无通知</div>';
+    return;
+  }
+  list.innerHTML = app.notifs.map(n => {
+    const isUnread = !app.readNotifIds.has(n.id);
+    const cls = n.type === 'new' ? 'nt-new' : (n.type === 'fix' ? 'nt-fix' : 'nt-state');
+    const lbl = n.type === 'new' ? '新问题' : (n.type === 'fix' ? '研发动态' : '平台同步');
+    return `
+      <div class="notif-item ${isUnread ? 'unread' : ''}" onclick="clickNotif('${esc(n.id)}')">
+        <div class="notif-item-top"><span class="notif-tag ${cls}">${lbl}</span><span style="font-size:10.5px;color:var(--text-faint)">${esc(n.time || '')}</span></div>
+        <div style="font-weight:600">${esc(n.title)}</div>
+        <div style="color:var(--text-dim);margin-top:2px">${esc(n.desc || '')}</div>
+      </div>`;
+  }).join('');
+
+  const st = document.getElementById('desktop-notif-status');
+  if (!('Notification' in window)) st.textContent = '浏览器不支持桌面通知';
+  else if (Notification.permission === 'granted') { st.textContent = '桌面通知：已开启 ✓'; st.style.color = '#4ade80'; }
+  else if (Notification.permission === 'denied') { st.textContent = '桌面通知：已被禁用'; st.style.color = '#f87171'; }
+  else st.textContent = '桌面通知：未授权';
+}
+function clickNotif(nid) {
+  app.readNotifIds.add(nid); saveReadNotifs(); renderNotifs();
+  const n = app.notifs.find(x => x.id === nid);
+  if (n && n.issueId) { toggleNotifPanel(false); switchView('issues'); openDetail(n.issueId); }
+}
+function markAllNotifRead() { app.notifs.forEach(n => app.readNotifIds.add(n.id)); saveReadNotifs(); renderNotifs(); }
+function toggleNotifPanel(force) {
+  const p = document.getElementById('notif-panel');
+  const next = force !== undefined ? force : !p.classList.contains('open');
+  p.classList.toggle('open', next);
+  if (next) renderNotifs();
+}
+async function requestDesktopNotif() {
+  if (!('Notification' in window)) return;
+  const res = await Notification.requestPermission();
+  renderNotifs();
+  if (res === 'granted') showToast({ title: '桌面通知已开启', desc: '新问题与状态变更将在系统右下角弹窗提醒' }, 't-green');
+}
+
+// Codex AI Copilot
+function toggleAiPanel(force) {
+  const p = document.getElementById('ai-panel');
+  const next = force !== undefined ? force : !p.classList.contains('open');
+  p.classList.toggle('open', next);
+  if (next && !document.getElementById('ai-chat').children.length) {
+    appendAiMsg('bot', '你好！我是运行在 Mac 打包机上的 Codex CLI 助手。你可以直接点上方快捷按钮，或输入问题让我分析当前真机巡检数据。');
+  }
+}
+function appendAiMsg(role, text) {
+  const chat = document.getElementById('ai-chat');
+  const div = document.createElement('div');
+  div.className = 'ai-msg ' + role;
+  div.textContent = text;
+  chat.appendChild(div);
+  chat.scrollTop = chat.scrollHeight;
+  return div;
+}
+async function askAiPreset(q) {
+  appendAiMsg('user', q);
+  const holder = appendAiMsg('bot', '思考中…');
+  try {
+    const res = await apiPost('/api/ai/ask', { question: q });
+    holder.textContent = res.answer || '无返回内容';
+  } catch (e) {
+    holder.textContent = '请求失败：' + e.message;
+  }
+}
+function askAiFreeText() {
+  const inp = document.getElementById('ai-input');
+  const q = inp.value.trim();
+  if (!q) return;
+  inp.value = '';
+  askAiPreset(q);
+}
+
+// Lightbox (loads original full-res rel image!)
+function openLightboxForIssue(id, idx) {
+  const it = app.issues.find(x => x.id === id);
+  if (it) openLightboxRaw(it.screenshots || [], idx);
+}
+function openLightboxRaw(shots, idx) {
+  app.lbList = shots || []; app.lbIdx = idx || 0; renderLightbox();
+  document.getElementById('lightbox').classList.add('open');
+}
+function renderLightbox() {
+  const s = app.lbList[app.lbIdx];
+  if (!s) return;
+  document.getElementById('lb-img').src = s.rel || s.thumb;
+  document.getElementById('lb-cap').textContent = `(${app.lbIdx + 1}/${app.lbList.length}) ${s.caption || ''}`;
+}
+function stepLightbox(d) { if (!app.lbList.length) return; app.lbIdx = (app.lbIdx + d + app.lbList.length) % app.lbList.length; renderLightbox(); }
+function closeLightbox() { document.getElementById('lightbox').classList.remove('open'); }
+
+// SSE Real-time Connection
+function connectSSE() {
+  const dot = document.getElementById('sse-dot');
+  const txt = document.getElementById('sse-text');
+  const es = new EventSource('/api/events');
+  es.addEventListener('init', e => {
+    const d = JSON.parse(e.data);
+    dot.classList.remove('offline');
+    txt.textContent = `实时同步 · ${d.online || 1} 人在线`;
+    if (d.lastSyncAt) document.getElementById('sync-status-txt').textContent = `🔄 Jira/Git：${d.lastSyncAt.slice(11, 16)}`;
+  });
+  es.addEventListener('presence', e => {
+    const d = JSON.parse(e.data);
+    dot.classList.remove('offline');
+    txt.textContent = `实时同步 · ${d.online || 1} 人在线`;
+  });
+  es.addEventListener('devices', e => {
+    const d = JSON.parse(e.data);
+    if (d.devices) { app.devices = d.devices; renderDeviceBar(); }
+  });
+  es.addEventListener('issue_created', e => {
+    const d = JSON.parse(e.data);
+    if (d.issue) upsertIssueInState(d.issue);
+    if (d.notification) addIncomingNotif(d.notification, true);
+  });
+  es.addEventListener('issue_updated', e => {
+    const d = JSON.parse(e.data);
+    if (d.issue) upsertIssueInState(d.issue);
+    if (d.notification) addIncomingNotif(d.notification, true);
+  });
+  es.addEventListener('run_created', e => {
+    const d = JSON.parse(e.data);
+    if (d.run) {
+      app.runs.unshift(d.run);
+      document.getElementById('nav-cnt-runs').textContent = app.runs.length;
+      if (app.runsRendered) renderRunsGrid();
+    }
+  });
+  es.addEventListener('ai_job', e => {
+    const job = JSON.parse(e.data);
+    if (app.activeJobId && job.jobId === app.activeJobId) {
+      app.activeJob = job;
+      renderBugSheet();
+    }
+  });
+  es.addEventListener('sync_status', e => {
+    const d = JSON.parse(e.data);
+    if (d.syncedAt) document.getElementById('sync-status-txt').textContent = `🔄 Jira/Git：${d.syncedAt.slice(11, 16)}`;
+  });
+  es.addEventListener('notification', e => {
+    addIncomingNotif(JSON.parse(e.data), true);
+  });
+  es.onerror = () => { dot.classList.add('offline'); txt.textContent = '重连中…'; };
+}
+
+document.addEventListener('keydown', e => {
+  if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+  if (document.getElementById('lightbox').classList.contains('open')) {
+    if (e.key === 'Escape') closeLightbox();
+    if (e.key === 'ArrowLeft') stepLightbox(-1);
+    if (e.key === 'ArrowRight') stepLightbox(1);
+    return;
+  }
+  if (e.key === 'Escape') {
+    if (document.getElementById('bug-modal-bg').classList.contains('open')) { closeBugModal(); return; }
+    toggleNotifPanel(false); toggleAiPanel(false); closeDetail();
+  } else if (app.selectedId && (e.key === 'ArrowDown' || e.key === 'j')) { e.preventDefault(); stepIssue(1); }
+  else if (app.selectedId && (e.key === 'ArrowUp' || e.key === 'k')) { e.preventDefault(); stepIssue(-1); }
+});
+
+document.addEventListener('click', e => {
+  const p = document.getElementById('notif-panel');
+  const b = document.getElementById('btn-notif');
+  if (p.classList.contains('open') && !p.contains(e.target) && !b.contains(e.target)) p.classList.remove('open');
+});
+
+async function init() {
+  loadReadNotifs();
+  const savedPrefs = loadUserPrefs();
+  if (savedPrefs) {
+    if (savedPrefs.glassTheme) app.glassTheme = savedPrefs.glassTheme;
+    if (savedPrefs.gridDensity) app.gridDensity = savedPrefs.gridDensity;
+  }
+  applyGlassTheme(app.glassTheme, true);
+  setGridDensity(app.gridDensity, true);
+
+  try {
+    const res = await fetch('/api/bootstrap');
+    const data = await res.json();
+    app.issues = data.issues || [];
+    app.runs = data.runs || [];
+    app.devices = data.devices || [];
+    app.notifs = data.notifications || [];
+    if (data.lastSyncAt) document.getElementById('sync-status-txt').textContent = `🔄 Jira/Git：${data.lastSyncAt.slice(11, 16)}`;
+  } catch (e) {
+    document.getElementById('empty-box').style.display = 'block';
+    document.getElementById('empty-box').textContent = '无法连接后端服务，请确认平台服务已启动';
+  }
+
+  populateModules();
+  applyUserFilterPrefs(savedPrefs);
+  document.getElementById('nav-cnt-runs').textContent = app.runs.length;
+  renderDeviceBar();
+  renderNotifs();
+  renderGrid();
+  connectSSE();
+}
+
+init();
+</script>
+</body>
+</html>
