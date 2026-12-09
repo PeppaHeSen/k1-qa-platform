@@ -513,6 +513,16 @@
   .lightbox img { max-width: 92vw; max-height: 82vh; border-radius: 12px; border: 1px solid var(--glass-border-strong); }
   .lb-bar { display: flex; align-items: center; gap: 12px; color: #e2e8f0; font-size: 13px; }
   .empty-box { text-align: center; padding: 64px 20px; color: var(--text-dim); }
+  .update-banner {
+    display: none; position: fixed; top: 68px; left: 50%; transform: translateX(-50%); z-index: 155;
+    padding: 8px 16px; border-radius: 999px; cursor: pointer;
+    background: linear-gradient(135deg, rgba(14, 165, 233, 0.92), rgba(99, 102, 241, 0.92));
+    color: #fff; font-size: 12.5px; font-weight: 600;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 12px 32px rgba(0, 0, 0, 0.45);
+    align-items: center; gap: 8px;
+  }
+  .update-banner.show { display: inline-flex; }
 
   /* Light Liquid Glass Theme */
   body.theme-light {
@@ -584,6 +594,11 @@
       <button class="seg-btn active" id="dens-std" onclick="setGridDensity('standard')">卡片格</button>
       <button class="seg-btn" id="dens-cmp" onclick="setGridDensity('compact')">紧凑格</button>
     </div>
+
+    <button class="icon-btn" id="btn-update" onclick="checkAndUpdateServer()" title="检查并一键更新 Mac 服务端">
+      <span>⬆</span>
+      <span id="ver-label" style="font-family:ui-monospace,monospace;font-size:11px">v—</span>
+    </button>
 
     <button class="icon-btn" id="btn-theme" onclick="toggleGlassTheme()" title="切换深色液态玻璃 / 浅色磨砂玻璃">
       <span id="theme-icon">🌙</span>
@@ -755,6 +770,9 @@
 </aside>
 
 <div class="toast-stack" id="toast-stack"></div>
+<div class="update-banner" id="update-banner" onclick="location.reload()">
+  <span id="update-banner-txt">🚀 看板已发布新版本，点击立即刷新</span>
+</div>
 
 <div class="lightbox" id="lightbox" onclick="if(event.target===this) closeLightbox()">
   <img id="lb-img" src="" alt="" />
@@ -789,6 +807,7 @@ const app = {
   pendingBugIds: [],
   bugExtraNote: '',
   bugSubmitting: false,
+  appVersion: '',
   lbList: [],
   lbIdx: 0,
 };
@@ -1629,6 +1648,41 @@ function renderLightbox() {
 function stepLightbox(d) { if (!app.lbList.length) return; app.lbIdx = (app.lbIdx + d + app.lbList.length) % app.lbList.length; renderLightbox(); }
 function closeLightbox() { document.getElementById('lightbox').classList.remove('open'); }
 
+// Server Self-Update & Version Banner
+function showUpdateBanner(newVer, msg) {
+  const el = document.getElementById('update-banner');
+  const txt = document.getElementById('update-banner-txt');
+  if (txt) txt.textContent = `🚀 看板已更新至 ${newVer || '新版本'}${msg ? ' · ' + msg : ''}，点击立即刷新`;
+  if (el) el.classList.add('show');
+}
+
+async function checkAndUpdateServer() {
+  const btn = document.getElementById('btn-update');
+  if (btn) btn.disabled = true;
+  try {
+    showToast({ title: '正在检查 GitHub 更新…', desc: '正在向 Mac 服务端查询远端最新提交' });
+    const res = await fetch('/api/system/version?checkRemote=1');
+    const info = await res.json();
+    if (!info.ok) throw new Error(info.error || '查询失败');
+    if (info.fetchError) throw new Error('拉取远端失败：' + info.fetchError);
+    if (!info.behindCount) {
+      showToast({ title: `已是最新版本 (${info.commit})`, desc: info.commitMessage || '当前服务端代码与远端一致' }, 't-green');
+      return;
+    }
+    if (!confirm(`检测到 GitHub 有 ${info.behindCount} 个新提交（${info.commit} → ${info.remoteCommit}），是否立即更新 Mac 服务端？`)) {
+      return;
+    }
+    const up = await apiPost('/api/system/update', { allowRestart: true });
+    showToast({ title: '服务端更新成功', desc: up.message || '即将刷新页面' }, 't-green');
+    showUpdateBanner(up.newCommit, up.restarting ? '服务重启中，2秒后自动刷新' : '点击立即刷新');
+    setTimeout(() => location.reload(), up.restarting ? 2600 : 1200);
+  } catch (e) {
+    showToast({ title: '检查/更新失败', desc: e.message }, 't-red');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 // SSE Real-time Connection
 function connectSSE() {
   const dot = document.getElementById('sse-dot');
@@ -1639,6 +1693,21 @@ function connectSSE() {
     dot.classList.remove('offline');
     txt.textContent = `实时同步 · ${d.online || 1} 人在线`;
     if (d.lastSyncAt) document.getElementById('sync-status-txt').textContent = `🔄 Jira/Git：${d.lastSyncAt.slice(11, 16)}`;
+    if (d.appVersion) {
+      if (app.appVersion && app.appVersion !== d.appVersion) {
+        showUpdateBanner(d.appVersion, '服务已完成热更新');
+      } else {
+        app.appVersion = d.appVersion;
+        const vl = document.getElementById('ver-label');
+        if (vl) vl.textContent = d.appVersion;
+      }
+    }
+  });
+  es.addEventListener('version_changed', e => {
+    const d = JSON.parse(e.data);
+    if (d.newCommit && d.newCommit !== app.appVersion) {
+      showUpdateBanner(d.newCommit, d.commitMessage ? d.commitMessage.slice(0, 28) : '');
+    }
   });
   es.addEventListener('presence', e => {
     const d = JSON.parse(e.data);
@@ -1722,6 +1791,11 @@ async function init() {
     app.runs = data.runs || [];
     app.devices = data.devices || [];
     app.notifs = data.notifications || [];
+    if (data.appVersion) {
+      app.appVersion = data.appVersion;
+      const vl = document.getElementById('ver-label');
+      if (vl) vl.textContent = data.appVersion;
+    }
     if (data.lastSyncAt) document.getElementById('sync-status-txt').textContent = `🔄 Jira/Git：${data.lastSyncAt.slice(11, 16)}`;
   } catch (e) {
     document.getElementById('empty-box').style.display = 'block';

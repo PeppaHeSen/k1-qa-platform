@@ -21,6 +21,7 @@ from .config import PlatformConfig, WEB_DIR, load_config
 from .db import PlatformDB, now_str
 from .sync_jira_git import JiraGitSynchronizer
 from .thumbnails import ensure_thumbnail
+from .updater import UpdateManager
 
 
 SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -68,6 +69,7 @@ class PlatformContext:
         self.sse = SSEHub()
         self.syncer = JiraGitSynchronizer(cfg, self.db, on_change=self.emit_event)
         self.codex = CodexService(cfg, self.db, self.syncer.jira, emit=self.emit_event)
+        self.updater = UpdateManager(emit=self.emit_event)
         self._stop_evt = threading.Event()
         self._bg_threads: list[threading.Thread] = []
 
@@ -147,6 +149,7 @@ class PlatformContext:
         return {"rel": f"assets/{dst.name}", "thumb": thumb or f"assets/{dst.name}", "name": dst.name}
 
     def bootstrap_payload(self) -> dict[str, Any]:
+        ver = self.updater.get_version_info(check_remote=False)
         return {
             "issues": self.db.list_issues(),
             "runs": self.db.list_runs(),
@@ -154,6 +157,8 @@ class PlatformContext:
             "notifications": self.db.list_notifications(),
             "online": self.sse.online_count(),
             "lastSyncAt": self.db.get_meta("last_sync_at", ""),
+            "appVersion": ver["commit"],
+            "skillVersion": ver["skillVersion"],
             "capabilities": {
                 "jiraConfigured": self.syncer.jira.configured,
                 "codexAvailable": self.codex.codex_available(),
@@ -222,7 +227,12 @@ def make_handler(ctx: PlatformContext):
             self.send_header("X-Accel-Buffering", "no")
             self.end_headers()
 
-            init_data = json.dumps({"online": cnt, "lastSyncAt": ctx.db.get_meta("last_sync_at", "")}, ensure_ascii=False)
+            ver_info = ctx.updater.get_version_info(check_remote=False)
+            init_data = json.dumps({
+                "online": cnt,
+                "lastSyncAt": ctx.db.get_meta("last_sync_at", ""),
+                "appVersion": ver_info["commit"],
+            }, ensure_ascii=False)
             try:
                 self.wfile.write(f"retry: 2000\nevent: init\ndata: {init_data}\n\n".encode("utf-8"))
                 self.wfile.flush()
@@ -249,7 +259,31 @@ def make_handler(ctx: PlatformContext):
                 self._handle_sse()
                 return
             if path == "/api/health":
-                self._send_json({"ok": True, "time": now_str(), "online": ctx.sse.online_count()})
+                ver = ctx.updater.get_version_info(check_remote=False)
+                self._send_json({"ok": True, "time": now_str(), "online": ctx.sse.online_count(), "version": ver["commit"], "skillVersion": ver["skillVersion"]})
+                return
+            if path == "/api/system/version":
+                qs = urllib.parse.parse_qs(parsed.query)
+                check_remote = (qs.get("checkRemote") or ["0"])[0] in ("1", "true", "yes")
+                self._send_json({"ok": True, **ctx.updater.get_version_info(check_remote=check_remote)})
+                return
+            if path == "/api/skill/manifest":
+                ver = ctx.updater.get_version_info(check_remote=False)
+                self._send_json({"ok": True, "commit": ver["commit"], **ctx.updater.get_skill_manifest()})
+                return
+            if path == "/api/skill/file":
+                qs = urllib.parse.parse_qs(parsed.query)
+                rel = (qs.get("path") or [""])[0]
+                raw = ctx.updater.read_skill_file(rel)
+                if raw is None:
+                    self._send_json({"ok": False, "error": "skill file not found"}, 404)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(raw)
                 return
             if path == "/api/bootstrap":
                 self._send_json({"ok": True, **ctx.bootstrap_payload()})
@@ -445,6 +479,13 @@ def make_handler(ctx: PlatformContext):
                     issue_ids = body.get("issueIds")
                     res = ctx.syncer.sync_now(issue_ids=issue_ids if isinstance(issue_ids, list) else None)
                     self._send_json(res)
+                    return
+
+                # Self-update server from GitHub (git pull --ff-only + launchd restart if server/ changed)
+                if path == "/api/system/update":
+                    allow_restart = bool(body.get("allowRestart", True))
+                    res = ctx.updater.perform_update(allow_restart=allow_restart)
+                    self._send_json(res, 200 if res.get("ok") else 400)
                     return
 
                 # AI Submit Bugs (single or batch -> dedup -> jira-bug-creator)

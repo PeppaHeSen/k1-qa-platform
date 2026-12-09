@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import hashlib
 import json
 import os
 import signal
@@ -94,14 +95,71 @@ def spawn_heartbeat_daemon(base_url: str, device_id: str, interval: int) -> None
     pid_file_for(device_id).write_text(str(proc.pid), encoding="utf-8")
 
 
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    h.update(path.read_bytes())
+    return h.hexdigest()
+
+
+def self_update_from_server(base_url: str, silent: bool = True) -> dict[str, Any]:
+    """Pull latest SKILL.md and scripts/qa_sync.py directly from the Mac QA server."""
+    skill_dir = Path(__file__).resolve().parent.parent
+    try:
+        manifest = http_json(f"{base_url}/api/skill/manifest", timeout=6)
+        if not manifest.get("ok"):
+            return {"ok": False, "updated": []}
+        updated: list[str] = []
+        for entry in manifest.get("files") or []:
+            rel = str(entry.get("path") or "").strip().lstrip("/")
+            remote_sha = str(entry.get("sha256") or "")
+            if not rel or not remote_sha:
+                continue
+            target = (skill_dir / rel).resolve()
+            if not str(target).startswith(str(skill_dir.resolve())):
+                continue
+            local_sha = sha256_file(target) if target.is_file() else ""
+            if local_sha == remote_sha:
+                continue
+            qs = urllib.parse.urlencode({"path": rel})
+            with urllib.request.urlopen(f"{base_url}/api/skill/file?{qs}", timeout=10) as resp:
+                raw = resp.read()
+            target.parent.mkdir(parents=True, exist_ok=True)
+            tmp = target.with_suffix(target.suffix + ".tmp")
+            tmp.write_bytes(raw)
+            os.replace(tmp, target)
+            updated.append(rel)
+        return {
+            "ok": True,
+            "skillVersion": manifest.get("skillVersion", ""),
+            "serverCommit": manifest.get("commit", ""),
+            "updated": updated,
+        }
+    except Exception as e:
+        if not silent:
+            return {"ok": False, "error": str(e), "updated": []}
+        return {"ok": False, "updated": []}
+
+
 def cmd_ping(args: argparse.Namespace) -> None:
     base = get_base_url(args.url)
+    up = None if args.no_auto_update else self_update_from_server(base, silent=True)
     res = http_json(f"{base}/api/health")
+    if up and up.get("updated"):
+        res["skillUpdated"] = up["updated"]
     print(json.dumps(res, ensure_ascii=False))
+
+
+def cmd_self_update(args: argparse.Namespace) -> None:
+    base = get_base_url(args.url)
+    res = self_update_from_server(base, silent=False)
+    print(json.dumps(res, ensure_ascii=False))
+    if not res.get("ok"):
+        raise SystemExit(1)
 
 
 def cmd_start(args: argparse.Namespace) -> None:
     base = get_base_url(args.url)
+    up = None if args.no_auto_update else self_update_from_server(base, silent=True)
     owner = args.owner or os.environ.get("QA_OWNER") or getpass.getuser()
     payload = {
         "deviceId": args.device_id,
@@ -114,7 +172,10 @@ def cmd_start(args: argparse.Namespace) -> None:
     res = http_json(f"{base}/api/devices/online", method="POST", payload=payload)
     if not args.no_heartbeat:
         spawn_heartbeat_daemon(base, args.device_id, args.interval)
-    print(json.dumps({"ok": True, "device": res.get("device"), "heartbeat": not args.no_heartbeat}, ensure_ascii=False))
+    out: dict[str, Any] = {"ok": True, "device": res.get("device"), "heartbeat": not args.no_heartbeat}
+    if up and up.get("updated"):
+        out["skillUpdated"] = up["updated"]
+    print(json.dumps(out, ensure_ascii=False))
 
 
 def cmd_heartbeat(args: argparse.Namespace) -> None:
@@ -222,7 +283,11 @@ def main() -> None:
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_ping = sub.add_parser("ping")
+    p_ping.add_argument("--no-auto-update", action="store_true")
     p_ping.set_defaults(func=cmd_ping)
+
+    p_up = sub.add_parser("self-update")
+    p_up.set_defaults(func=cmd_self_update)
 
     p_start = sub.add_parser("start")
     p_start.add_argument("--device-id", required=True)
@@ -233,6 +298,7 @@ def main() -> None:
     p_start.add_argument("--focus", default="")
     p_start.add_argument("--interval", type=int, default=30)
     p_start.add_argument("--no-heartbeat", action="store_true")
+    p_start.add_argument("--no-auto-update", action="store_true")
     p_start.set_defaults(func=cmd_start)
 
     p_hb = sub.add_parser("heartbeat")

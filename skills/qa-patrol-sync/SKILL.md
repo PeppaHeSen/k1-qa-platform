@@ -55,3 +55,9 @@ python "<skill目录>/scripts/qa_sync.py" report-run \
 python "<skill目录>/scripts/qa_sync.py" stop --device-id "<ADB_SERIAL>"
 ```
 该命令会自动终止后台心跳进程并通知打包机 0 秒下线该设备。
+
+### 5. 自动从 Mac 服务端同步更新
+每次执行 `start` 或 `ping` 时，`qa_sync.py` 会自动比对 Mac 服务端托管的最新 Skill 文件哈希，若有更新会自动从内网热更新本地 `SKILL.md` 与 `scripts/qa_sync.py`（无需手动 `git pull`）。也可随时手动触发：
+```bash
+python "<skill目录>/scripts/qa_sync.py" self-update
+```

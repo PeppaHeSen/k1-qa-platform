@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -148,6 +149,36 @@ def run_smoke() -> None:
             assert len(boot["runs"]) == 1
             assert len(boot["devices"]) == 1
             assert len(boot["notifications"]) >= 3
+            assert boot.get("appVersion")
+
+            # System version & skill manifest + file download + traversal guard
+            ver = req_json(base, "/api/system/version")
+            assert ver["ok"] and ver["commit"] and ver["skillVersion"]
+            man = req_json(base, "/api/skill/manifest")
+            assert man["ok"] and len(man["files"]) == 2
+            with urllib.request.urlopen(f"{base}/api/skill/file?path=SKILL.md", timeout=5) as resp:
+                assert resp.status == 200 and b"qa-patrol-sync" in resp.read()
+            try:
+                urllib.request.urlopen(f"{base}/api/skill/file?path=../server/app.py", timeout=5)
+                raise AssertionError("Path traversal should be rejected")
+            except urllib.error.HTTPError as he:
+                assert he.code == 404
+
+            # Real qa_sync.py self-update E2E check in isolated temp skill copy
+            import shutil
+            tmp_skill = Path(td) / "runner_skill"
+            shutil.copytree(Path(__file__).resolve().parent.parent / "skills" / "qa-patrol-sync", tmp_skill)
+            (tmp_skill / "SKILL.md").write_text("stale content", encoding="utf-8")
+            cli_res = subprocess.run(
+                ["python", str(tmp_skill / "scripts" / "qa_sync.py"), "--url", base, "self-update"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            assert cli_res.returncode == 0, cli_res.stderr
+            up_out = json.loads(cli_res.stdout)
+            assert up_out["ok"] and "SKILL.md" in up_out["updated"]
+            assert "qa-patrol-sync" in (tmp_skill / "SKILL.md").read_text(encoding="utf-8")
 
             print("ALL SMOKE TESTS PASSED!")
         finally:

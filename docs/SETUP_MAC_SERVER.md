@@ -122,7 +122,8 @@ chmod +x deploy/mac/install_mac.sh
 
 ---
 
-## 日常运维命令备忘
+## 日常运维与一键更新
+- **网页一键更新（推荐）**：GitHub 推送新版本后，在看板右上角点击 `⬆ v<commit>` 按钮，服务端会自动检查远端提交、`git pull --ff-only` 并在有后端改动时触发 `launchd` 自动平滑重启；所有在线浏览器都会收到「新版本已发布，点击刷新」提示条。
+- **命令行更新**：`cd ~/services/k1-qa-platform && git pull --ff-only && launchctl kickstart -k gui/$(id -u)/com.k1.qa-platform`
 - 查看运行日志：`tail -f ~/services/k1-qa-platform/data/server.stdout.log ~/services/k1-qa-platform/data/server.stderr.log`
 - 重启服务：`launchctl kickstart -k gui/$(id -u)/com.k1.qa-platform`
-- 更新代码：`cd ~/services/k1-qa-platform && git pull && launchctl kickstart -k gui/$(id -u)/com.k1.qa-platform`

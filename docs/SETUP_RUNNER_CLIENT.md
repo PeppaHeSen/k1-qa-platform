@@ -80,3 +80,9 @@ export QA_OWNER="<你的名字>"
 2. **发现 Bug**：`qa_sync.py report-issue --severity P1 --module ... --title ... --screenshot <本地截图路径>`（自动上传原图、打包机自动生成缩略图并全员弹通知）
 3. **完成一轮**：`qa_sync.py report-run --device-id <serial> --focus ... --result ...`
 4. **停止跑测**：`qa_sync.py stop --device-id <serial>`（立刻停止心跳并通知网页下线）
+
+---
+
+## 第五步：后续版本如何更新（全自动，无需手动 `git pull`）
+- Mac 服务端更新后，跑测电脑每次执行 `qa_sync.py start` 或 `qa_sync.py ping` 时，都会自动向 Mac 服务端校验 `SKILL.md` 与 `scripts/qa_sync.py` 哈希；若服务端有新版，会自动从内网下载并覆盖更新，无需每台跑测电脑手动同步 GitHub。
+- 也可随时手动执行一次更新：`python "<SKILL_DIR>/scripts/qa_sync.py" self-update`。
