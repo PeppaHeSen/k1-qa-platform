@@ -134,6 +134,35 @@ class CodexService:
                 }
         return None
 
+    @staticmethod
+    def _pick_jira_version(active_vers: list[str], apk_version: str) -> str:
+        if not active_vers:
+            return "1.0.605"
+        # Try matching 3-digit minor version from apkVersion (e.g. 605 in 1.0.605.9031)
+        m = re.search(r"(?:1\.0\.|v)?(\d{3})\b", str(apk_version or ""))
+        if m:
+            code = m.group(1)
+            for v in reversed(active_vers):
+                if code in v:
+                    return v
+        return active_vers[-1]
+
+    @staticmethod
+    def _extract_json_obj(raw: str) -> dict[str, Any]:
+        txt = raw.strip()
+        m = re.search(r"```(?:json)?\s*(\{[\s\S]*\})\s*```", txt)
+        if m:
+            txt = m.group(1)
+        else:
+            start = txt.find("{")
+            end = txt.rfind("}")
+            if start >= 0 and end > start:
+                txt = txt[start : end + 1]
+        obj = json.loads(txt)
+        if not isinstance(obj, dict):
+            raise ValueError("Codex response JSON is not an object")
+        return obj
+
     def _check_dup_and_draft(
         self,
         issue: dict[str, Any],
@@ -142,8 +171,15 @@ class CodexService:
         existing_issues: list[dict[str, Any]],
     ) -> dict[str, Any]:
         """Ask Codex CLI to (1) check duplicate against Jira & platform, (2) draft 12-field JSON."""
-        active_vers = self.db.get_meta("jira_active_versions") or ["1.0.605"]
-        default_ver = active_vers[-1] if active_vers else "1.0.605"
+        active_vers = self.db.get_meta("jira_active_versions") or []
+        if not active_vers and self.cfg.jira_enabled and self.jira.configured:
+            try:
+                active_vers = self.jira.fetch_active_versions(self.cfg.jira_project)
+                if active_vers:
+                    self.db.set_meta("jira_active_versions", active_vers)
+            except Exception as e:
+                print(f"[Codex] fetch_active_versions warn: {e}", file=sys.stderr, flush=True)
+        default_ver = self._pick_jira_version(active_vers, str(issue.get("apkVersion") or ""))
 
         candidates = [
             {"key": j["key"], "summary": j["summary"], "status": j["status"]}
@@ -166,16 +202,20 @@ class CodexService:
                 if fp.is_file():
                     attachments.append(str(fp))
 
+        jira_user = self.jira.username.split("@")[0] if self.jira.username else ""
         default_assignee = (
             os.environ.get("JIRA_DEFAULT_ASSIGNEE")
-            or (self.jira.username.split("@")[0] if self.jira.username else "")
-            or os.environ.get("USER")
+            or jira_user
             or "hesen"
         )
+        raw_title = str(issue.get("title") or "").strip()
+        summary_str = raw_title if raw_title.startswith("【") else f"【{feat}】{raw_title}"
+        if len(summary_str) > 120:
+            summary_str = summary_str[:119] + "…"
         fallback_draft = {
-            "summary": issue["title"] if issue["title"].startswith("【") else f"【{feat}】{issue['title'][:72]}",
+            "summary": summary_str,
             "feature": feat,
-            "department": "策划" if any(k in issue["title"] for k in ("文案", "错别字", "配置")) else "客户端",
+            "department": "策划" if any(k in raw_title for k in ("文案", "错别字", "配置")) else "客户端",
             "bug_level": {"P0": "A", "P1": "B", "P2": "C", "P3": "D"}.get(sev, "C"),
             "priority": {"P0": "非常高", "P1": "高", "P2": "一般", "P3": "低"}.get(sev, "一般"),
             "version": default_ver,
@@ -185,7 +225,7 @@ class CodexService:
                 f"复现步骤：\n{steps_txt}" if steps_txt else "",
                 f"补充说明：{extra_note}" if extra_note else "",
             ])),
-            "actual": issue.get("summary") or issue.get("title") or "",
+            "actual": issue.get("summary") or raw_title,
             "expected": "功能与界面表现正常，无报错、遮挡或状态残留。",
             "assignee": default_assignee,
             "reproduce_rate": "Always",
@@ -242,20 +282,34 @@ class CodexService:
         }
 
         prompt = (
-            "你是 K1 手游 QA 平台建单助手。请先检索下方已有 Jira/平台单据，判断新问题是否重复；"
-            "同时按 jira-bug-creator 规范生成标准 12 项必填 JSON 草稿。\n"
-            f"活跃 Jira 版本列表：{json.dumps(active_vers, ensure_ascii=False)}（默认最新：{default_ver}）。\n"
-            f"用户附加要求（若有指定经办人或优先级务必遵守）：{extra_note or '无'}\n\n"
-            f"=== jira-bug-creator 规范 ===\n{skill_md}\n\n"
-            f"=== 待提交 QA 问题 ===\n{json.dumps(issue, ensure_ascii=False)[:4000]}\n\n"
-            f"=== 近期已有 Jira / 已提交单据（用于查重）===\n{json.dumps(candidates[:50], ensure_ascii=False)[:5000]}\n"
+            "你是 K1 手游 QA 平台建单助手。请仅返回一个合法的 JSON 对象（不要输出任何额外解释文字或 Markdown 以外的内容），包含字段：\n"
+            '{"isDuplicate": bool, "duplicateKey": "NK-xxxx或空字符串", "duplicateReason": "简短原因", "draft": {'
+            '"summary": "【功能名】简洁清晰标题", "feature": "功能名", '
+            '"department": "策划|客户端|服务器|运营|测试", "bug_level": "A|B|C|D", '
+            '"priority": "非常高|高|普通|一般|低|最低", '
+            f'"version": "必须严格从活跃版本列表中选，推荐 {default_ver}", '
+            f'"affect_version": "必须严格从活跃版本列表中选，推荐 {default_ver}", '
+            '"description": "测试包、服务器、前置条件与复现步骤", '
+            '"expected": "预期表现", "actual": "实际表现", '
+            f'"assignee": "Jira 英文用户名（若用户未指定则填 {default_assignee}）", '
+            '"reproduce_rate": "Always|High|Medium|Low|Once"}}\n'
+            f"Jira 活跃版本列表（version/affect_version 必须严格从中取值）：{json.dumps(active_vers, ensure_ascii=False)}\n"
+            f"用户附加要求：{extra_note or '无'}\n\n"
+            f"=== jira-bug-creator 规范摘要 ===\n{skill_md[:1800]}\n\n"
+            f"=== 待提交 QA 问题 ===\n{json.dumps(issue, ensure_ascii=False)[:3200]}\n\n"
+            f"=== 近期已有 Jira / 已提交单据（用于查重）===\n{json.dumps(candidates[:45], ensure_ascii=False)[:4200]}\n"
         )
 
-        img_paths = [Path(p) for p in attachments[:1]]
         try:
-            raw = self._run_codex_exec(prompt, images=img_paths, output_schema=schema)
-            parsed = json.loads(raw)
-            draft = parsed.get("draft") or fallback_draft
+            raw = self._run_codex_exec(prompt)
+            parsed = self._extract_json_obj(raw)
+            draft = {**fallback_draft, **(parsed.get("draft") or {})}
+            # Enforce valid Jira version from live list if active_vers is known
+            if active_vers:
+                if draft.get("version") not in active_vers:
+                    draft["version"] = default_ver
+                if draft.get("affect_version") not in active_vers:
+                    draft["affect_version"] = default_ver
             draft["attachment"] = attachments
             is_dup = bool(parsed.get("isDuplicate"))
             dup_obj = None
@@ -266,6 +320,7 @@ class CodexService:
                 }
             return {"isDuplicate": is_dup, "duplicate": dup_obj, "draft": draft, "engine": "codex-cli"}
         except Exception as e:
+            print(f"[Codex] dedup/draft fallback reason: {e}", file=sys.stderr, flush=True)
             dup = self._local_dup_fallback(issue, candidates)
             return {
                 "isDuplicate": bool(dup),

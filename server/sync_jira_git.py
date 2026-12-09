@@ -5,6 +5,7 @@ import base64
 import json
 import os
 import re
+import ssl
 import subprocess
 import urllib.error
 import urllib.parse
@@ -52,6 +53,26 @@ class JiraClient:
         )
         self.username = env.get("JIRA_USERNAME") or env.get("JIRA_EMAIL") or env.get("JIRA_USER") or ""
         self.password = env.get("JIRA_PASSWORD") or ""
+        self._ssl_ctx = self._build_ssl_context(env)
+
+    @staticmethod
+    def _build_ssl_context(env: dict[str, str]) -> ssl.SSLContext:
+        # Respect explicit CA bundle or macOS native system trust store (/etc/ssl/cert.pem)
+        for ca in (
+            env.get("JIRA_CA_BUNDLE"),
+            env.get("SSL_CERT_FILE"),
+            "/etc/ssl/cert.pem",
+            "/opt/homebrew/etc/openssl@3/cert.pem",
+            "/usr/local/etc/openssl@3/cert.pem",
+        ):
+            if ca and os.path.isfile(ca):
+                return ssl.create_default_context(cafile=ca)
+        try:
+            import certifi  # type: ignore
+            return ssl.create_default_context(cafile=certifi.where())
+        except Exception:
+            pass
+        return ssl.create_default_context()
 
     @property
     def configured(self) -> bool:
@@ -72,7 +93,7 @@ class JiraClient:
         if params:
             url += "?" + urllib.parse.urlencode(params)
         req = urllib.request.Request(url, headers=self._headers(), method="GET")
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, timeout=timeout, context=self._ssl_ctx) as resp:
             return json.loads(resp.read().decode("utf-8"))
 
     def fetch_issues_by_keys(self, keys: list[str]) -> dict[str, dict[str, Any]]:
