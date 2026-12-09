@@ -19,7 +19,7 @@ SKILL_FILES = ("SKILL.md", "scripts/qa_sync.py")
 def _run_git(args: list[str], timeout: int = 20) -> tuple[int, str, str]:
     try:
         proc = subprocess.run(
-            ["git", "-C", str(ROOT_DIR), *args],
+            ["git", "-c", "core.fileMode=false", "-C", str(ROOT_DIR), *args],
             capture_output=True,
             text=True,
             timeout=timeout,
