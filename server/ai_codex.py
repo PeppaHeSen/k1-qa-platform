@@ -163,6 +163,29 @@ class CodexService:
             raise ValueError("Codex response JSON is not an object")
         return obj
 
+    @staticmethod
+    def _pick_jira_priority(allowed_prios: list[str], sev: str, candidate: str = "") -> str:
+        # Allowed values accepted by submit_from_json.py & Jira NK project
+        if allowed_prios and candidate in allowed_prios:
+            return candidate
+        # Normalize common synonyms (e.g. 普通/中/一般) against real Jira allowed list
+        pref_by_sev = {
+            "P0": ["非常高", "最高", "高"],
+            "P1": ["高", "较高", "非常高"],
+            "P2": ["中", "一般", "高", "低"],
+            "P3": ["低", "较低", "最低", "中", "一般"],
+        }
+        if candidate in ("普通", "一般", "中"):
+            prefs = ["中", "一般", "低", "高"]
+        else:
+            prefs = pref_by_sev.get(sev, ["一般", "中", "高", "低"])
+        if allowed_prios:
+            for p in prefs:
+                if p in allowed_prios:
+                    return p
+            return allowed_prios[min(len(allowed_prios) - 1, 2)]
+        return {"P0": "非常高", "P1": "高", "P2": "一般", "P3": "低"}.get(sev, "一般")
+
     def _check_dup_and_draft(
         self,
         issue: dict[str, Any],
@@ -172,14 +195,25 @@ class CodexService:
     ) -> dict[str, Any]:
         """Ask Codex CLI to (1) check duplicate against Jira & platform, (2) draft 12-field JSON."""
         active_vers = self.db.get_meta("jira_active_versions") or []
-        if not active_vers and self.cfg.jira_enabled and self.jira.configured:
-            try:
-                active_vers = self.jira.fetch_active_versions(self.cfg.jira_project)
-                if active_vers:
-                    self.db.set_meta("jira_active_versions", active_vers)
-            except Exception as e:
-                print(f"[Codex] fetch_active_versions warn: {e}", file=sys.stderr, flush=True)
+        allowed_prios = self.db.get_meta("jira_allowed_priorities") or []
+        if self.cfg.jira_enabled and self.jira.configured:
+            if not active_vers:
+                try:
+                    active_vers = self.jira.fetch_active_versions(self.cfg.jira_project)
+                    if active_vers:
+                        self.db.set_meta("jira_active_versions", active_vers)
+                except Exception as e:
+                    print(f"[Codex] fetch_active_versions warn: {e}", file=sys.stderr, flush=True)
+            if not allowed_prios:
+                try:
+                    allowed_prios = self.jira.fetch_allowed_priorities(self.cfg.jira_project)
+                    if allowed_prios:
+                        self.db.set_meta("jira_allowed_priorities", allowed_prios)
+                except Exception as e:
+                    print(f"[Codex] fetch_allowed_priorities warn: {e}", file=sys.stderr, flush=True)
         default_ver = self._pick_jira_version(active_vers, str(issue.get("apkVersion") or ""))
+        sev = str(issue.get("severity") or "P2").upper()
+        default_prio = self._pick_jira_priority(allowed_prios, sev)
 
         candidates = [
             {"key": j["key"], "summary": j["summary"], "status": j["status"]}
@@ -217,7 +251,7 @@ class CodexService:
             "feature": feat,
             "department": "策划" if any(k in raw_title for k in ("文案", "错别字", "配置")) else "客户端",
             "bug_level": {"P0": "A", "P1": "B", "P2": "C", "P3": "D"}.get(sev, "C"),
-            "priority": {"P0": "非常高", "P1": "高", "P2": "一般", "P3": "低"}.get(sev, "一般"),
+            "priority": default_prio,
             "version": default_ver,
             "affect_version": default_ver,
             "description": "\n".join(filter(None, [
@@ -281,18 +315,20 @@ class CodexService:
             },
         }
 
+        prio_choices_str = "|".join(allowed_prios) if allowed_prios else "非常高|高|一般|低"
         prompt = (
             "你是 K1 手游 QA 平台建单助手。请仅返回一个合法的 JSON 对象（不要输出任何额外解释文字或 Markdown 以外的内容），包含字段：\n"
             '{"isDuplicate": bool, "duplicateKey": "NK-xxxx或空字符串", "duplicateReason": "简短原因", "draft": {'
             '"summary": "【功能名】简洁清晰标题", "feature": "功能名", '
             '"department": "策划|客户端|服务器|运营|测试", "bug_level": "A|B|C|D", '
-            '"priority": "非常高|高|普通|一般|低|最低", '
+            f'"priority": "必须严格从以下优先级取值：{prio_choices_str}（推荐 {default_prio}）", '
             f'"version": "必须严格从活跃版本列表中选，推荐 {default_ver}", '
             f'"affect_version": "必须严格从活跃版本列表中选，推荐 {default_ver}", '
             '"description": "测试包、服务器、前置条件与复现步骤", '
             '"expected": "预期表现", "actual": "实际表现", '
             f'"assignee": "Jira 英文用户名（若用户未指定则填 {default_assignee}）", '
             '"reproduce_rate": "Always|High|Medium|Low|Once"}}\n'
+            f"Jira 允许的优先级列表（禁止输出列表之外的值如「普通」）：{json.dumps(allowed_prios or ['非常高', '高', '一般', '低'], ensure_ascii=False)}\n"
             f"Jira 活跃版本列表（version/affect_version 必须严格从中取值）：{json.dumps(active_vers, ensure_ascii=False)}\n"
             f"用户附加要求：{extra_note or '无'}\n\n"
             f"=== jira-bug-creator 规范摘要 ===\n{skill_md[:1800]}\n\n"
@@ -304,12 +340,13 @@ class CodexService:
             raw = self._run_codex_exec(prompt)
             parsed = self._extract_json_obj(raw)
             draft = {**fallback_draft, **(parsed.get("draft") or {})}
-            # Enforce valid Jira version from live list if active_vers is known
+            # Enforce valid Jira version & priority from live project metadata
             if active_vers:
                 if draft.get("version") not in active_vers:
                     draft["version"] = default_ver
                 if draft.get("affect_version") not in active_vers:
                     draft["affect_version"] = default_ver
+            draft["priority"] = self._pick_jira_priority(allowed_prios, sev, str(draft.get("priority") or ""))
             draft["attachment"] = attachments
             is_dup = bool(parsed.get("isDuplicate"))
             dup_obj = None

@@ -164,6 +164,41 @@ class JiraClient:
         vers = [v.get("name", "") for v in (data or []) if not v.get("archived") and not v.get("released") and v.get("name")]
         return vers[-12:]
 
+    def fetch_allowed_priorities(self, project: str) -> list[str]:
+        if not self.configured:
+            return []
+        try:
+            meta = self._get_json(
+                "/rest/api/2/issue/createmeta",
+                {"projectKeys": project, "issuetypeNames": "Bug", "expand": "projects.issuetypes.fields"},
+            )
+            for proj in meta.get("projects") or []:
+                for itype in proj.get("issuetypes") or []:
+                    prio = (itype.get("fields") or {}).get("priority") or {}
+                    vals = [str(v.get("name") or "").strip() for v in (prio.get("allowedValues") or []) if v.get("name")]
+                    if vals:
+                        return vals
+        except Exception:
+            pass
+        try:
+            # Jira 9+ endpoint fallback
+            types = self._get_json(f"/rest/api/2/issue/createmeta/{project}/issuetypes")
+            for itype in (types.get("values") or types.get("issueTypes") or []):
+                if str(itype.get("name") or "").lower() in ("bug", "缺陷"):
+                    fields = self._get_json(f"/rest/api/2/issue/createmeta/{project}/issuetypes/{itype['id']}")
+                    for f in (fields.get("values") or fields.get("fields") or []):
+                        if f.get("fieldId") == "priority" or f.get("key") == "priority":
+                            vals = [str(v.get("name") or "").strip() for v in (f.get("allowedValues") or []) if v.get("name")]
+                            if vals:
+                                return vals
+        except Exception:
+            pass
+        try:
+            all_p = self._get_json("/rest/api/2/priority")
+            return [str(v.get("name") or "").strip() for v in (all_p or []) if v.get("name")]
+        except Exception:
+            return []
+
 
 class GitScanner:
     """Scans local Mac build-machine Git repos for NK-xxxx branches, merges into dev, and APK inclusion."""
@@ -296,6 +331,9 @@ class JiraGitSynchronizer:
                 vers = self.jira.fetch_active_versions(self.cfg.jira_project)
                 if vers:
                     self.db.set_meta("jira_active_versions", vers)
+                prios = self.jira.fetch_allowed_priorities(self.cfg.jira_project)
+                if prios:
+                    self.db.set_meta("jira_allowed_priorities", prios)
             except Exception as e:
                 errors.append(f"Jira: {e}")
 
@@ -359,6 +397,8 @@ class JiraGitSynchronizer:
             "checked": len(linked),
             "changed": changed_ids,
             "jiraConfigured": self.jira.configured,
+            "activeVersions": self.db.get_meta("jira_active_versions") or [],
+            "allowedPriorities": self.db.get_meta("jira_allowed_priorities") or [],
             "errors": errors,
         }
         self.on_change("sync_status", summary)

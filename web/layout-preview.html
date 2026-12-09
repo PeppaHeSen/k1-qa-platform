@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>K1 QA 平台 · 高可读性多方案对比预览</title>
+<style>
+  :root {
+    --text: #f1f5fb;
+    --text-dim: #9db1cf;
+    --text-faint: #6c81a3;
+    --accent: #38bdf8;
+    --red: #fb7185;
+    --orange: #fb923c;
+    --yellow: #fbbf24;
+    --green: #4ade80;
+    --cyan: #22d3ee;
+    --purple: #c084fc;
+
+    --glass-bg: rgba(15, 23, 42, 0.72);
+    --glass-surface: rgba(18, 28, 48, 0.82);
+    --glass-surface-hover: rgba(26, 39, 66, 0.9);
+    --glass-border: rgba(255, 255, 255, 0.14);
+    --glass-border-strong: rgba(255, 255, 255, 0.28);
+    --specular: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    --drawer-w: 500px;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background:
+      radial-gradient(60% 55% at 10% 8%, rgba(14, 165, 233, 0.28) 0%, transparent 62%),
+      radial-gradient(50% 55% at 88% 12%, rgba(139, 92, 246, 0.24) 0%, transparent 60%),
+      radial-gradient(55% 50% at 60% 95%, rgba(34, 211, 238, 0.16) 0%, transparent 62%),
+      linear-gradient(160deg, #060b18 0%, #0a1326 55%, #070e1d 100%);
+    background-attachment: fixed;
+    color: var(--text);
+    line-height: 1.55;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  body.theme-light {
+    --text: #0f172a;
+    --text-dim: #475569;
+    --text-faint: #64748b;
+    --accent: #0284c7;
+    --glass-bg: rgba(255, 255, 255, 0.72);
+    --glass-surface: rgba(255, 255, 255, 0.86);
+    --glass-surface-hover: rgba(255, 255, 255, 0.96);
+    --glass-border: rgba(15, 23, 42, 0.1);
+    --glass-border-strong: rgba(2, 132, 199, 0.45);
+    --specular: inset 0 1px 0 #fff;
+    background:
+      radial-gradient(58% 55% at 12% 10%, rgba(56, 189, 248, 0.28) 0%, transparent 62%),
+      radial-gradient(50% 52% at 88% 14%, rgba(167, 139, 250, 0.24) 0%, transparent 60%),
+      linear-gradient(160deg, #e7effa 0%, #f1f5fc 55%, #e4ecf8 100%);
+  }
+
+  ::-webkit-scrollbar { width: 7px; height: 7px; }
+  ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.3); border-radius: 99px; }
+
+  /* Top Switcher Bar */
+  .topbar {
+    height: 64px; flex: 0 0 64px;
+    background: var(--glass-bg);
+    backdrop-filter: blur(26px) saturate(190%);
+    -webkit-backdrop-filter: blur(26px) saturate(190%);
+    border-bottom: 1px solid var(--glass-border);
+    padding: 0 20px;
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    z-index: 60;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-logo {
+    width: 34px; height: 34px; border-radius: 12px;
+    background: linear-gradient(145deg, #38bdf8, #3b82f6 55%, #8b5cf6);
+    display: grid; place-items: center; font-weight: 800; color: #fff; font-size: 14px;
+  }
+  .brand-title { font-weight: 700; font-size: 15px; }
+  .brand-sub { font-size: 12px; color: var(--text-dim); }
+
+  .switcher {
+    display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--specular);
+  }
+  body.theme-light .switcher { background: rgba(255, 255, 255, 0.65); }
+  .sw-btn {
+    border: 0; background: transparent; color: var(--text-dim);
+    padding: 7px 15px; border-radius: 999px; font-size: 13px; font-weight: 600;
+    cursor: pointer; white-space: nowrap; transition: 0.14s;
+  }
+  .sw-btn:hover { color: var(--text); }
+  .sw-btn.active {
+    background: linear-gradient(180deg, #38bdf8, #2563eb);
+    color: #fff;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.4), 0 4px 14px rgba(37, 99, 235, 0.35);
+  }
+
+  .top-right { display: flex; align-items: center; gap: 8px; }
+  .pill-btn {
+    height: 36px; padding: 0 13px; border-radius: 999px;
+    border: 1px solid var(--glass-border); background: rgba(255,255,255,0.08);
+    color: var(--text); font-size: 12.5px; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px; text-decoration: none;
+  }
+  body.theme-light .pill-btn { background: rgba(255,255,255,0.8); }
+  .pill-btn:hover { border-color: var(--glass-border-strong); }
+
+  /* Hint Banner */
+  .plan-bar {
+    padding: 10px 24px;
+    background: rgba(15, 23, 42, 0.36);
+    border-bottom: 1px solid var(--glass-border);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    font-size: 13px; color: var(--text-dim); flex-shrink: 0;
+  }
+  body.theme-light .plan-bar { background: rgba(255, 255, 255, 0.42); }
+  .plan-bar strong { color: var(--text); }
+  .filter-mini { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .f-input, .f-select {
+    height: 34px; border-radius: 12px; padding: 0 12px; font-size: 13px;
+    border: 1px solid var(--glass-border); background: var(--glass-surface); color: var(--text); outline: none;
+  }
+  .f-input { width: 210px; }
+
+  /* Workspace */
+  .workspace { flex: 1 1 auto; min-height: 0; display: flex; overflow: hidden; }
+  .content-scroll { flex: 1 1 auto; overflow-y: auto; padding: 22px 24px 48px; }
+
+  /* Common Clean Badges (Zero text-over-image!) */
+  .sev-dot {
+    font-size: 11.5px; font-weight: 800; padding: 2px 8px; border-radius: 7px; letter-spacing: 0.02em; flex-shrink: 0;
+  }
+  .sev-P0 { background: #e11d48; color: #fff; }
+  .sev-P1 { background: #ea580c; color: #fff; }
+  .sev-P2 { background: rgba(251, 191, 36, 0.22); color: #fcd34d; border: 1px solid rgba(251, 191, 36, 0.4); }
+  .sev-P3 { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; }
+  body.theme-light .sev-P2 { background: #fef3c7; color: #b45309; border-color: #fcd34d; }
+  body.theme-light .sev-P3 { background: #e2e8f0; color: #475569; }
+
+  .id-tag {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px; font-weight: 700; color: var(--text-dim); flex-shrink: 0;
+  }
+  .mod-chip {
+    font-size: 11.5px; padding: 2px 8px; border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08); color: var(--text-dim);
+    max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  body.theme-light .mod-chip { background: rgba(15, 23, 42, 0.06); }
+
+  /* Single Unified Status Capsule (Replaces 4 redundant boxes!) */
+  .st-pill {
+    font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; white-space: nowrap; flex-shrink: 0;
+  }
+  .st-todo { background: rgba(251, 191, 36, 0.14); color: #fcd34d; border: 1px solid rgba(251, 191, 36, 0.34); }
+  .st-open { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.36); }
+  .st-fixing { background: rgba(192, 132, 252, 0.16); color: #d8b4fe; border: 1px solid rgba(192, 132, 252, 0.36); }
+  .st-verify { background: rgba(34, 211, 238, 0.16); color: #67e8f9; border: 1px solid rgba(34, 211, 238, 0.38); }
+  .st-closed { background: rgba(74, 222, 128, 0.16); color: #86efac; border: 1px solid rgba(74, 222, 128, 0.38); }
+  .st-ignore { background: rgba(148, 163, 184, 0.14); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.25); }
+
+  body.theme-light .st-todo { background: #fef3c7; color: #b45309; border-color: #f59e0b55; }
+  body.theme-light .st-open { background: #e0f2fe; color: #0369a1; border-color: #0284c744; }
+  body.theme-light .st-fixing { background: #f3e8ff; color: #7e22ce; border-color: #9333ea44; }
+  body.theme-light .st-verify { background: #cffafe; color: #0e7490; border-color: #0891b244; }
+  body.theme-light .st-closed { background: #dcfce7; color: #15803d; border-color: #16a34a44; }
+  body.theme-light .st-ignore { background: #f1f5f9; color: #64748b; border-color: #cbd5e1; }
+
+  .git-chip {
+    font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+    background: rgba(74, 222, 128, 0.15); color: #86efac; border: 1px solid rgba(74, 222, 128, 0.34);
+    white-space: nowrap;
+  }
+  body.theme-light .git-chip { background: #dcfce7; color: #15803d; }
+
+  .chk-box {
+    width: 19px; height: 19px; border-radius: 6px; flex-shrink: 0;
+    border: 1.5px solid var(--glass-border-strong); background: transparent;
+    display: grid; place-items: center; font-size: 11px; font-weight: 800; color: transparent; cursor: pointer;
+  }
+  .chk-box.on { background: var(--accent); border-color: var(--accent); color: #061020; }
+  .chk-box.locked { background: rgba(56, 189, 248, 0.2); border-color: rgba(56, 189, 248, 0.45); color: var(--accent); cursor: default; }
+
+  .dimmed { opacity: 0.56; }
+  .dimmed:hover { opacity: 0.92; }
+
+  /* ==============================================================
+     SCHEME A: Left Portrait Phone Thumb + Right High-Contrast Text
+     ============================================================== */
+  .grid-a {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(390px, 1fr));
+    gap: 16px;
+  }
+  .card-a {
+    display: flex; gap: 14px; padding: 14px;
+    border-radius: 20px; background: var(--glass-surface);
+    border: 1px solid var(--glass-border); box-shadow: var(--specular), 0 8px 24px rgba(0,0,0,0.22);
+    cursor: pointer; position: relative; overflow: hidden;
+    contain: layout style paint; content-visibility: auto; contain-intrinsic-size: 164px;
+  }
+  body.theme-light .card-a { box-shadow: var(--specular), 0 6px 20px rgba(15,23,42,0.06); }
+  .card-a:hover { background: var(--glass-surface-hover); border-color: var(--glass-border-strong); }
+  .card-a.selected { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(56,189,248,0.28); }
+  .card-a::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3.5px; border-radius: 99px; background: transparent; }
+  .card-a.p0::before { background: var(--red); }
+  .card-a.p1::before { background: var(--orange); }
+
+  .a-thumb-wrap {
+    width: 84px; height: 132px; border-radius: 13px; overflow: hidden; flex-shrink: 0;
+    background: rgba(5, 10, 22, 0.55); border: 1px solid var(--glass-border); position: relative;
+  }
+  .a-thumb-wrap img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; display: block; }
+  .a-shot-cnt {
+    position: absolute; right: 5px; bottom: 5px; font-size: 10.5px; font-weight: 700;
+    padding: 1px 6px; border-radius: 6px; background: rgba(6, 11, 24, 0.82); color: #f8fafc;
+  }
+  .a-right { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+  .a-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .a-top-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .a-title {
+    font-size: 15px; font-weight: 700; color: var(--text); line-height: 1.48;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .a-summary {
+    font-size: 12.5px; color: var(--text-dim); line-height: 1.45;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .a-foot {
+    margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 12px; color: var(--text-faint); padding-top: 2px;
+  }
+
+  /* ==============================================================
+     SCHEME B: Wide Clean Top-Image Cards (Zero Clutter Over Image)
+     ============================================================== */
+  .grid-b {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+    gap: 18px;
+  }
+  .card-b {
+    display: flex; flex-direction: column;
+    border-radius: 20px; background: var(--glass-surface);
+    border: 1px solid var(--glass-border); box-shadow: var(--specular), 0 8px 24px rgba(0,0,0,0.22);
+    cursor: pointer; overflow: hidden;
+    contain: layout style paint; content-visibility: auto; contain-intrinsic-size: 320px;
+  }
+  body.theme-light .card-b { box-shadow: var(--specular), 0 6px 20px rgba(15,23,42,0.06); }
+  .card-b:hover { background: var(--glass-surface-hover); border-color: var(--glass-border-strong); }
+  .card-b.selected { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(56,189,248,0.28); }
+  .b-cover {
+    height: 154px; background: rgba(5, 10, 22, 0.55); position: relative; overflow: hidden;
+    border-bottom: 1px solid var(--glass-border);
+  }
+  .b-cover img { width: 100%; height: 100%; object-fit: cover; object-position: center 22%; display: block; }
+  .b-body { padding: 14px 16px 15px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
+  .b-title {
+    font-size: 15px; font-weight: 700; color: var(--text); line-height: 1.5;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; min-height: 67px;
+  }
+
+  /* ==============================================================
+     SCHEME C: Clean High-Efficiency List View (Linear / Apple Mail)
+     ============================================================== */
+  .list-c {
+    max-width: 1280px; margin: 0 auto;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .row-c {
+    display: flex; align-items: center; gap: 14px;
+    padding: 11px 16px; border-radius: 16px;
+    background: var(--glass-surface); border: 1px solid var(--glass-border);
+    box-shadow: var(--specular); cursor: pointer;
+    contain: layout style paint; content-visibility: auto; contain-intrinsic-size: 68px;
+  }
+  .row-c:hover { background: var(--glass-surface-hover); border-color: var(--glass-border-strong); }
+  .row-c.selected { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(56,189,248,0.28); }
+  .c-thumb {
+    width: 46px; height: 46px; border-radius: 10px; object-fit: cover; flex-shrink: 0;
+    background: rgba(5,10,22,0.5); border: 1px solid var(--glass-border);
+  }
+  .c-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .c-title { font-size: 14.5px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-sub { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-dim); }
+  .c-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+
+  /* Right Detail Drawer */
+  .drawer {
+    display: none; width: var(--drawer-w); flex: 0 0 var(--drawer-w);
+    background: var(--glass-bg);
+    backdrop-filter: blur(28px) saturate(190%); -webkit-backdrop-filter: blur(28px) saturate(190%);
+    border-left: 1px solid var(--glass-border);
+    flex-direction: column; overflow: hidden; z-index: 40;
+  }
+  .drawer.open { display: flex; }
+  .d-head { padding: 18px 20px; border-bottom: 1px solid var(--glass-border); display: flex; flex-direction: column; gap: 10px; }
+  .d-body { flex: 1; overflow-y: auto; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
+  .d-box { padding: 12px 14px; border-radius: 14px; background: var(--glass-surface); border: 1px solid var(--glass-border); font-size: 13.5px; line-height: 1.65; white-space: pre-wrap; }
+  .d-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+  .d-shots img { width: 100%; height: 180px; object-fit: cover; border-radius: 12px; border: 1px solid var(--glass-border); cursor: zoom-in; }
+
+  @media (max-width: 960px) {
+    .grid-a, .grid-b { grid-template-columns: 1fr; }
+    .drawer.open { position: fixed; inset: 64px 0 0 0; width: 100vw; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-logo">K1</div>
+    <div>
+      <div class="brand-title">可读性优化方案对比预览</div>
+      <div class="brand-sub" id="load-meta">正在读取 Mac 真实巡检数据…</div>
+    </div>
+  </div>
+
+  <div class="switcher" role="tablist">
+    <button class="sw-btn active" id="sw-a" onclick="setLayout('a')">方案 A · 左竖图右大字横卡</button>
+    <button class="sw-btn" id="sw-b" onclick="setLayout('b')">方案 B · 宽版上图下文</button>
+    <button class="sw-btn" id="sw-c" onclick="setLayout('c')">方案 C · 高效清单行</button>
+  </div>
+
+  <div class="top-right">
+    <button class="pill-btn" onclick="toggleTheme()" id="btn-theme">🌙 切换浅色玻璃</button>
+    <a class="pill-btn" href="/">← 返回现网首页</a>
+  </div>
+</header>
+
+<div class="plan-bar">
+  <div id="plan-desc"></div>
+  <div class="filter-mini">
+    <select class="f-select" id="f-sev" onchange="render()">
+      <option value="all">严重度：全部</option>
+      <option value="P0">仅 P0</option>
+      <option value="P1">仅 P1</option>
+      <option value="P2">仅 P2</option>
+    </select>
+    <input class="f-input" id="f-q" type="search" placeholder="搜索编号 / 标题 / 模块…" oninput="render()" />
+  </div>
+</div>
+
+<div class="workspace">
+  <main class="content-scroll" id="stage"></main>
+  <aside class="drawer" id="drawer"></aside>
+</div>
+
+<script>
+const state = { issues: [], layout: 'a', selectedId: null, light: false, checked: new Set() };
+
+const PLAN_DESCS = {
+  a: '<strong>方案 A（推荐）</strong>：3~4 列宽横卡，左侧 <code>84×132</code> 竖屏截图完美贴合手游画面比例、零角标压图；右侧 <code>15px</code> 大字标题 + 现象摘要 + 单一状态胶囊。',
+  b: '<strong>方案 B</strong>：3~4 列宽版上图下文卡片（最小宽 <code>330px</code>），所有文字标签移出截图放在下方干净阅读区，去掉 4 格重复状态与超长 APK 文件名。',
+  c: '<strong>方案 C（清单行）</strong>：类似 Linear / Apple Mail 的一行一条紧凑清单，左侧小图 + 完整不截断的一行大字标题 + 单一状态胶囊，扫 60+ 条问题效率最高。',
+};
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function primaryMod(m) { return (String(m || '未分类').split('/')[0] || '未分类').trim(); }
+function shortApk(apk) {
+  const m = String(apk || '').match(/(#\d+|\d+\.\d+\.\d+\.\d+)/);
+  return m ? m[1] : '';
+}
+
+function unifiedStatus(it) {
+  const submitted = Boolean(it.submitted || it.jira);
+  const jira = it.jira || '';
+  if (!submitted && it.confirmFix === 'no_fix') return { text: '不需要修改', cls: 'st-ignore', dim: true };
+  if (it.verified) return { text: jira ? `${jira} · 已关闭` : '已关闭', cls: 'st-closed', dim: true };
+  if (it.fixState === 'fixed') return { text: jira ? `${jira} · 待复验` : '待复验', cls: 'st-verify', dim: false };
+  if (it.fixState === 'fixing') return { text: jira ? `${jira} · 处理中` : '处理中', cls: 'st-fixing', dim: false };
+  if (submitted) {
+    const jst = it.jiraStatus ? ` · ${it.jiraStatus}` : ' · 已建单';
+    return { text: `${jira || '已建单'}${jst}`, cls: 'st-open', dim: false };
+  }
+  return { text: '待处理', cls: 'st-todo', dim: false };
+}
+
+function setLayout(l) {
+  state.layout = l;
+  ['a','b','c'].forEach(k => document.getElementById('sw-' + k).classList.toggle('active', k === l));
+  document.getElementById('plan-desc').innerHTML = PLAN_DESCS[l];
+  render();
+}
+
+function toggleTheme() {
+  state.light = !state.light;
+  document.body.classList.toggle('theme-light', state.light);
+  document.getElementById('btn-theme').textContent = state.light ? '☀️ 切换深色玻璃' : '🌙 切换浅色玻璃';
+}
+
+function toggleChk(id, ev) {
+  ev.stopPropagation();
+  if (state.checked.has(id)) state.checked.delete(id); else state.checked.add(id);
+  render();
+}
+
+function filtered() {
+  const sev = document.getElementById('f-sev').value;
+  const q = document.getElementById('f-q').value.trim().toLowerCase();
+  const rank = { P0: 0, P1: 1, P2: 2, P3: 3 };
+  return state.issues.filter(it => {
+    if (sev !== 'all' && it.severity !== sev) return false;
+    if (q && ![it.id, it.title, it.module, it.summary, it.jira].join(' ').toLowerCase().includes(q)) return false;
+    return true;
+  }).sort((a, b) => (rank[a.severity] ?? 2) - (rank[b.severity] ?? 2));
+}
+
+function render() {
+  const list = filtered();
+  const stage = document.getElementById('stage');
+
+  if (state.layout === 'a') {
+    stage.innerHTML = `<div class="grid-a">${list.map(it => {
+      const st = unifiedStatus(it);
+      const shots = it.screenshots || [];
+      const cov = shots[0] ? (shots[0].thumb || shots[0].rel) : '';
+      const sub = Boolean(it.submitted || it.jira);
+      const chk = state.checked.has(it.id);
+      const sevCls = it.severity === 'P0' ? 'p0' : (it.severity === 'P1' ? 'p1' : '');
+      return `
+        <article class="card-a ${sevCls} ${st.dim ? 'dimmed' : ''} ${state.selectedId === it.id ? 'selected' : ''}" onclick="openDetail('${esc(it.id)}')">
+          <div class="a-thumb-wrap">
+            ${cov ? `<img src="${esc(cov)}" loading="lazy" decoding="async" alt="" />` : ''}
+            ${shots.length ? `<span class="a-shot-cnt">📷 ${shots.length}</span>` : ''}
+          </div>
+          <div class="a-right">
+            <div class="a-top">
+              <div class="a-top-left">
+                ${sub ? `<span class="chk-box locked" title="已建单">✓</span>` : `<span class="chk-box ${chk ? 'on' : ''}" onclick="toggleChk('${esc(it.id)}', event)">${chk ? '✓' : ''}</span>`}
+                <span class="sev-dot sev-${esc(it.severity)}">${esc(it.severity)}</span>
+                <span class="id-tag">${esc(it.id)}</span>
+                <span class="mod-chip">${esc(primaryMod(it.module))}</span>
+              </div>
+              <span class="st-pill ${st.cls}">${esc(st.text)}</span>
+            </div>
+            <div class="a-title">${esc(it.title)}</div>
+            <div class="a-summary">${esc(it.summary || '')}</div>
+            <div class="a-foot">
+              <span>${esc((it.foundAt || '').slice(5))} ${shortApk(it.apkVersion) ? '· ' + esc(shortApk(it.apkVersion)) : ''}</span>
+              ${it.gitSync && it.gitSync.label ? `<span class="git-chip">${esc(it.gitSync.label)}</span>` : (it.jiraAssignee ? `<span>👤 ${esc(it.jiraAssignee)}</span>` : '')}
+            </div>
+          </div>
+        </article>`;
+    }).join('')}</div>`;
+  } else if (state.layout === 'b') {
+    stage.innerHTML = `<div class="grid-b">${list.map(it => {
+      const st = unifiedStatus(it);
+      const shots = it.screenshots || [];
+      const cov = shots[0] ? (shots[0].thumb || shots[0].rel) : '';
+      const sub = Boolean(it.submitted || it.jira);
+      const chk = state.checked.has(it.id);
+      return `
+        <article class="card-b ${st.dim ? 'dimmed' : ''} ${state.selectedId === it.id ? 'selected' : ''}" onclick="openDetail('${esc(it.id)}')">
+          <div class="b-cover">
+            ${cov ? `<img src="${esc(cov)}" loading="lazy" decoding="async" alt="" />` : ''}
+            ${shots.length ? `<span class="a-shot-cnt">📷 ${shots.length}</span>` : ''}
+          </div>
+          <div class="b-body">
+            <div class="a-top">
+              <div class="a-top-left">
+                ${sub ? `<span class="chk-box locked">✓</span>` : `<span class="chk-box ${chk ? 'on' : ''}" onclick="toggleChk('${esc(it.id)}', event)">${chk ? '✓' : ''}</span>`}
+                <span class="sev-dot sev-${esc(it.severity)}">${esc(it.severity)}</span>
+                <span class="id-tag">${esc(it.id)}</span>
+                <span class="mod-chip">${esc(primaryMod(it.module))}</span>
+              </div>
+              <span class="st-pill ${st.cls}">${esc(st.text)}</span>
+            </div>
+            <div class="b-title">${esc(it.title)}</div>
+            <div class="a-foot">
+              <span>${esc((it.foundAt || '').slice(5))} ${shortApk(it.apkVersion) ? '· ' + esc(shortApk(it.apkVersion)) : ''}</span>
+              ${it.gitSync && it.gitSync.label ? `<span class="git-chip">${esc(it.gitSync.label)}</span>` : ''}
+            </div>
+          </div>
+        </article>`;
+    }).join('')}</div>`;
+  } else {
+    stage.innerHTML = `<div class="list-c">${list.map(it => {
+      const st = unifiedStatus(it);
+      const shots = it.screenshots || [];
+      const cov = shots[0] ? (shots[0].thumb || shots[0].rel) : '';
+      const sub = Boolean(it.submitted || it.jira);
+      const chk = state.checked.has(it.id);
+      return `
+        <div class="row-c ${st.dim ? 'dimmed' : ''} ${state.selectedId === it.id ? 'selected' : ''}" onclick="openDetail('${esc(it.id)}')">
+          ${sub ? `<span class="chk-box locked">✓</span>` : `<span class="chk-box ${chk ? 'on' : ''}" onclick="toggleChk('${esc(it.id)}', event)">${chk ? '✓' : ''}</span>`}
+          ${cov ? `<img class="c-thumb" src="${esc(cov)}" loading="lazy" decoding="async" alt="" />` : `<div class="c-thumb"></div>`}
+          <span class="sev-dot sev-${esc(it.severity)}">${esc(it.severity)}</span>
+          <span class="id-tag" style="width:62px">${esc(it.id)}</span>
+          <div class="c-main">
+            <div class="c-title">${esc(it.title)}</div>
+            <div class="c-sub">
+              <span>${esc(primaryMod(it.module))}</span>
+              <span>· ${esc((it.foundAt || '').slice(5))}</span>
+              ${shots.length ? `<span>· 📷 ${shots.length}</span>` : ''}
+              ${it.jiraAssignee ? `<span>· 👤 ${esc(it.jiraAssignee)}</span>` : ''}
+            </div>
+          </div>
+          <div class="c-right">
+            ${it.gitSync && it.gitSync.label ? `<span class="git-chip">${esc(it.gitSync.label)}</span>` : ''}
+            <span class="st-pill ${st.cls}">${esc(st.text)}</span>
+          </div>
+        </div>`;
+    }).join('')}</div>`;
+  }
+}
+
+function openDetail(id) {
+  const it = state.issues.find(x => x.id === id);
+  if (!it) return;
+  state.selectedId = id;
+  const st = unifiedStatus(it);
+  const d = document.getElementById('drawer');
+  d.innerHTML = `
+    <div class="d-head">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <div style="display:flex;align-items:center;gap:8px">
+          <span class="sev-dot sev-${esc(it.severity)}">${esc(it.severity)}</span>
+          <span class="id-tag">${esc(it.id)}</span>
+          <span class="st-pill ${st.cls}">${esc(st.text)}</span>
+        </div>
+        <button class="pill-btn" style="height:30px;padding:0 10px" onclick="document.getElementById('drawer').classList.remove('open');state.selectedId=null;render()">✕</button>
+      </div>
+      <div style="font-size:16px;font-weight:700;line-height:1.5">${esc(it.title)}</div>
+      <div style="font-size:12.5px;color:var(--text-dim)">${esc(it.module || '')} · ${esc(it.foundAt || '')}</div>
+    </div>
+    <div class="d-body">
+      ${(it.screenshots || []).length ? `<div class="d-shots">${(it.screenshots || []).map(s => `<a href="${esc(s.rel)}" target="_blank"><img src="${esc(s.thumb || s.rel)}" alt="" /></a>`).join('')}</div>` : ''}
+      <div class="d-box">${esc(it.summary || '暂无详细描述')}</div>
+      ${it.suggestion ? `<div class="d-box"><strong>修复建议：</strong>\n${esc(it.suggestion)}</div>` : ''}
+    </div>`;
+  d.classList.add('open');
+  render();
+}
+
+async function init() {
+  document.getElementById('plan-desc').innerHTML = PLAN_DESCS.a;
+  const res = await fetch('/api/bootstrap');
+  const data = await res.json();
+  state.issues = data.issues || [];
+  document.getElementById('load-meta').textContent = `已实时载入 ${state.issues.length} 条真机问题 · 顶部自由切换 3 套版式`;
+  render();
+}
+init();
+</script>
+</body>
+</html>
