@@ -482,15 +482,17 @@ class PlatformDB:
             raise ValueError("deviceId is required")
         t = now_str()
         ts = now_ts()
+        raw_name = str(data.get("deviceName") or data.get("name") or "").strip()
         with self._lock, self._connect() as conn:
             existing = conn.execute("SELECT * FROM devices WHERE device_id=?", (dev_id,)).fetchone()
             started = existing["started_at"] if (existing and existing["status"] == "online") else t
+            final_name = raw_name or (existing["device_name"] if existing else dev_id)
             conn.execute(
                 """
                 INSERT INTO devices(device_id, device_name, owner, apk, server, focus, status, started_at, last_heartbeat, offline_at)
                 VALUES (?, ?, ?, ?, ?, ?, 'online', ?, ?, '')
                 ON CONFLICT(device_id) DO UPDATE SET
-                    device_name=CASE WHEN excluded.device_name != '' THEN excluded.device_name ELSE devices.device_name END,
+                    device_name=excluded.device_name,
                     owner=CASE WHEN excluded.owner != '' THEN excluded.owner ELSE devices.owner END,
                     apk=CASE WHEN excluded.apk != '' THEN excluded.apk ELSE devices.apk END,
                     server=CASE WHEN excluded.server != '' THEN excluded.server ELSE devices.server END,
@@ -502,11 +504,11 @@ class PlatformDB:
                 """,
                 (
                     dev_id,
-                    str(data.get("deviceName") or data.get("name") or dev_id),
+                    final_name,
                     str(data.get("owner") or ""),
                     str(data.get("apk") or ""),
                     str(data.get("server") or ""),
-                    str(data.get("focus") or "真机巡检中"),
+                    str(data.get("focus") or ("" if existing else "真机巡检中")),
                     started,
                     ts,
                 ),

@@ -25,7 +25,7 @@ def map_jira_status(status_name: str, resolution: str = "") -> tuple[str, bool]:
     s = f"{status_name} {resolution}".lower()
     if any(k in s for k in ("closed", "已关闭", "完成", "done", "verified", "已验收")):
         return ("fixed", True)
-    if any(k in s for k in ("resolved", "已解决", "待验收", "fixed", "待复验", "已修复")):
+    if any(k in s for k in ("resolved", "已解决", "待验收", "待验证", "待复验", "待测试", "待回归", "fixed", "已修复")):
         return ("fixed", False)
     if any(k in s for k in ("in progress", "处理中", "开发中", "修改中", "fixing")):
         return ("fixing", False)
