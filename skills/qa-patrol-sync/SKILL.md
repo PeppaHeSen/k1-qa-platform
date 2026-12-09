@@ -8,7 +8,7 @@ description: Synchronize mobile QA patrol device online/offline status, heartbea
 在任何跑测电脑上执行手游真机 QA 巡检时，使用本 Skill 将**设备在线态、巡检轮次、实机截图与发现的问题**实时同步到 Mac 打包机看板。
 
 ## 前置环境变量
-- `QA_PLATFORM_URL`：Mac 打包机看板地址（例如 `http://172.20.132.59:8765`），也可通过 `--url` 参数传入。
+- `QA_PLATFORM_URL`：Mac 打包机看板地址（例如 `http://192.168.1.100:8765`），也可通过 `--url` 参数传入。
 - `QA_OWNER`：跑测人标识（默认取系统用户名）。
 
 ## 必选生命周期纪律

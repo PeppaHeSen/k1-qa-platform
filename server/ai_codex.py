@@ -169,7 +169,7 @@ class CodexService:
             ])),
             "actual": issue.get("summary") or issue.get("title") or "",
             "expected": "功能与界面表现正常，无报错、遮挡或状态残留。",
-            "assignee": "hesen",
+            "assignee": os.environ.get("JIRA_DEFAULT_ASSIGNEE") or os.environ.get("USER") or "",
             "reproduce_rate": "Always",
             "attachment": attachments,
         }
