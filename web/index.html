@@ -484,7 +484,17 @@
     display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; padding: 6px 12px;
     border-radius: 999px; background: rgba(255,255,255,0.08); border: 1px solid rgba(74, 222, 128, 0.42);
   }
-  .dev-pill.offline { border-color: var(--glass-border); opacity: 0.65; }
+  .dev-pill.offline { border-color: var(--glass-border); opacity: 0.72; }
+  .dev-del {
+    border: 0; background: rgba(248, 113, 113, 0.16); color: #fca5a5;
+    width: 20px; height: 20px; border-radius: 999px; cursor: pointer;
+    display: grid; place-items: center; font-size: 11px; margin-left: 2px;
+  }
+  .dev-del:hover { background: rgba(248, 113, 113, 0.36); color: #fff; }
+  .offline-dev-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
   .runs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
   .run-card { padding: 13px 15px; display: flex; flex-direction: column; gap: 8px; }
   .run-head { display: flex; align-items: center; justify-content: space-between; }
@@ -802,6 +812,7 @@ const app = {
   gridDensity: 'standard',
   glassTheme: 'dark',
   runsRendered: false,
+  showOfflineDevices: false,
   activeJobId: null,
   activeJob: null,
   pendingBugIds: [],
@@ -1475,8 +1486,37 @@ async function triggerJiraGitSync(issueIds) {
 }
 
 // Tab 2: Devices & Runs
+function toggleOfflineDevices() {
+  app.showOfflineDevices = !app.showOfflineDevices;
+  renderDeviceBar();
+}
+
+async function deleteDeviceRemote(devId, devName) {
+  try {
+    const res = await apiPost('/api/devices/delete', { deviceId: devId });
+    if (res.devices) app.devices = res.devices;
+    renderDeviceBar();
+    showToast({ title: `已移除设备记录：${devName || devId}`, desc: '仅清理历史离线显示，设备下次上线仍会自动注册' });
+  } catch (e) {
+    showToast({ title: '删除失败', desc: e.message }, 't-red');
+  }
+}
+
+async function clearOfflineDevicesRemote() {
+  try {
+    const res = await apiPost('/api/devices/clear-offline', {});
+    if (res.devices) app.devices = res.devices;
+    app.showOfflineDevices = false;
+    renderDeviceBar();
+    showToast({ title: `已清空 ${res.deletedCount || 0} 条离线设备记录`, desc: '在线跑测设备不受影响' });
+  } catch (e) {
+    showToast({ title: '清空失败', desc: e.message }, 't-red');
+  }
+}
+
 function renderDeviceBar() {
   const online = app.devices.filter(d => d.status === 'online');
+  const offline = app.devices.filter(d => d.status !== 'online');
   const navPill = document.getElementById('nav-online-dev');
   navPill.textContent = `${online.length} 在线`;
   navPill.style.background = online.length ? 'rgba(74,222,128,0.2)' : 'rgba(148,163,184,0.16)';
@@ -1484,19 +1524,40 @@ function renderDeviceBar() {
 
   const bar = document.getElementById('device-bar');
   if (!bar) return;
-  if (!app.devices.length) {
-    bar.innerHTML = '<div style="font-size:12.5px;color:var(--text-dim)">暂无已注册设备。在跑测电脑安装 <code>qa-patrol-sync</code> Skill 并执行 <code>qa_sync.py start</code> 即可自动上线。</div>';
-    return;
-  }
-  bar.innerHTML = app.devices.map(d => {
-    const isOn = d.status === 'online';
-    return `
-      <div class="dev-pill ${isOn ? '' : 'offline'}">
-        <span class="dot-live ${isOn ? '' : 'offline'}"></span>
-        <strong>${esc(d.name)}</strong>
-        <span style="font-size:11.5px;color:var(--text-dim)">· ${esc((d.apk || 'dev').replace('Kingdom_Guard.', ''))}${d.owner ? ' · ' + esc(d.owner) : ''} · ${isOn ? esc(d.focus || '巡检中') : '已下线 ' + esc((d.offlineAt || '').slice(5))}</span>
+
+  const onlineHtml = online.length
+    ? online.map(d => `
+        <div class="dev-pill">
+          <span class="dot-live"></span>
+          <strong>${esc(d.name)}</strong>
+          <span style="font-size:11.5px;color:var(--text-dim)">· ${esc((d.apk || 'dev').replace('Kingdom_Guard.', ''))}${d.owner ? ' · ' + esc(d.owner) : ''} · ${esc(d.focus || '巡检中')}</span>
+        </div>`).join('')
+    : '<div style="font-size:12.5px;color:var(--text-dim)">当前无在线跑测设备（在跑测电脑执行 <code>qa_sync.py start</code> 后自动亮灯上线）</div>';
+
+  let offlineHtml = '';
+  if (offline.length) {
+    offlineHtml = `
+      <div class="offline-dev-row" style="width:100%">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <button class="f-btn" style="border:1px solid var(--glass-border)" onclick="toggleOfflineDevices()">
+            ${app.showOfflineDevices ? '▾' : '▸'} 历史离线设备 (${offline.length})
+          </button>
+          ${app.showOfflineDevices ? `<button class="f-btn" style="border:1px solid rgba(248,113,113,0.35);color:#fca5a5" onclick="clearOfflineDevicesRemote()">🗑 清空全部离线</button>` : ''}
+        </div>
+        ${app.showOfflineDevices ? `
+          <div class="device-bar" style="width:100%;margin-top:6px">
+            ${offline.map(d => `
+              <div class="dev-pill offline">
+                <span class="dot-live offline"></span>
+                <strong>${esc(d.name)}</strong>
+                <span style="font-size:11.5px;color:var(--text-dim)">· ${esc((d.apk || 'dev').replace('Kingdom_Guard.', ''))}${d.owner ? ' · ' + esc(d.owner) : ''} · 已下线 ${esc((d.offlineAt || '').slice(5))}</span>
+                <button class="dev-del" onclick="deleteDeviceRemote('${esc(d.id)}','${esc(d.name)}')" title="删除此离线记录">✕</button>
+              </div>`).join('')}
+          </div>` : ''}
       </div>`;
-  }).join('');
+  }
+
+  bar.innerHTML = onlineHtml + offlineHtml;
 }
 
 function renderRunsGrid() {

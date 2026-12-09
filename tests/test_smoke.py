@@ -139,7 +139,7 @@ def run_smoke() -> None:
             ai_ans = req_json(base, "/api/ai/ask", "POST", {"question": "生成风险摘要"})
             assert ai_ans["ok"] and "QA" in ai_ans["answer"]
 
-            # Device offline
+            # Device offline & delete
             off = req_json(base, "/api/devices/offline", "POST", {"deviceId": "DEV-SMOKE-1"})
             assert off["device"]["status"] == "offline"
 
@@ -150,6 +150,9 @@ def run_smoke() -> None:
             assert len(boot["devices"]) == 1
             assert len(boot["notifications"]) >= 3
             assert boot.get("appVersion")
+
+            del_res = req_json(base, "/api/devices/delete", "POST", {"deviceId": "DEV-SMOKE-1"})
+            assert del_res["ok"] and del_res["deleted"] is True and len(del_res["devices"]) == 0
 
             # System version & skill manifest + file download + traversal guard
             ver = req_json(base, "/api/system/version")

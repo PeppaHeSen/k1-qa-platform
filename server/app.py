@@ -400,6 +400,23 @@ def make_handler(ctx: PlatformContext):
                     self._send_json({"ok": True, "device": dev, "devices": devices})
                     return
 
+                if path == "/api/devices/delete":
+                    dev_id = str(body.get("deviceId") or body.get("id") or "").strip()
+                    if not dev_id:
+                        raise ValueError("deviceId is required")
+                    deleted = ctx.db.delete_device(dev_id)
+                    devices = ctx.db.list_devices()
+                    ctx.emit_event("devices", {"devices": devices})
+                    self._send_json({"ok": True, "deleted": deleted, "devices": devices})
+                    return
+
+                if path == "/api/devices/clear-offline":
+                    cnt = ctx.db.clear_offline_devices()
+                    devices = ctx.db.list_devices()
+                    ctx.emit_event("devices", {"devices": devices})
+                    self._send_json({"ok": True, "deletedCount": cnt, "devices": devices})
+                    return
+
                 # Client / Runner issue report (supports inline base64 screenshots!)
                 if path == "/api/issues/report":
                     shots_in = body.get("screenshots") or []

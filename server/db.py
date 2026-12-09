@@ -524,6 +524,16 @@ class PlatformDB:
             row = conn.execute("SELECT * FROM devices WHERE device_id=?", (dev_id,)).fetchone()
             return self._row_to_device(row)
 
+    def delete_device(self, dev_id: str) -> bool:
+        with self._lock, self._connect() as conn:
+            cur = conn.execute("DELETE FROM devices WHERE device_id=?", (dev_id,))
+            return cur.rowcount > 0
+
+    def clear_offline_devices(self) -> int:
+        with self._lock, self._connect() as conn:
+            cur = conn.execute("DELETE FROM devices WHERE status != 'online'")
+            return cur.rowcount
+
     def expire_stale_devices(self, ttl_sec: int) -> list[dict[str, Any]]:
         cutoff = now_ts() - max(15, ttl_sec)
         t = now_str()
