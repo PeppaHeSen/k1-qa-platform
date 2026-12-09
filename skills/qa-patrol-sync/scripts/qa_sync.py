@@ -88,10 +88,16 @@ def spawn_heartbeat_daemon(base_url: str, device_id: str, interval: int) -> None
         "stdin": subprocess.DEVNULL,
     }
     if os.name == "nt":
-        kwargs["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
+        # Try breaking away from parent Windows Job Object (e.g. agent shell timeout/close)
+        CREATE_BREAKAWAY_FROM_JOB = 0x01000000
+        base_flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
+        try:
+            proc = subprocess.Popen(cmd, creationflags=base_flags | CREATE_BREAKAWAY_FROM_JOB, **kwargs)
+        except OSError:
+            proc = subprocess.Popen(cmd, creationflags=base_flags, **kwargs)
     else:
         kwargs["start_new_session"] = True
-    proc = subprocess.Popen(cmd, **kwargs)
+        proc = subprocess.Popen(cmd, **kwargs)
     pid_file_for(device_id).write_text(str(proc.pid), encoding="utf-8")
 
 

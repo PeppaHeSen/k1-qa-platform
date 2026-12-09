@@ -23,7 +23,7 @@ class PlatformConfig:
     host: str = "0.0.0.0"
     port: int = 8765
     data_dir: Path = field(default_factory=lambda: ROOT_DIR / "data")
-    device_ttl_sec: int = 90
+    device_ttl_sec: int = 900
     sync_interval_sec: int = 180
 
     jira_enabled: bool = True
@@ -106,7 +106,7 @@ def load_config(config_path: str | None = None) -> PlatformConfig:
         host=os.environ.get("K1_QA_HOST") or raw.get("host") or "0.0.0.0",
         port=int(os.environ.get("K1_QA_PORT") or raw.get("port") or 8765),
         data_dir=data_dir,
-        device_ttl_sec=int(raw.get("deviceHeartbeatTtlSec", 90)),
+        device_ttl_sec=int(raw.get("deviceHeartbeatTtlSec", 900)),
         sync_interval_sec=int(raw.get("syncIntervalSec", 180)),
         jira_enabled=bool(jira.get("enabled", True)),
         jira_project=str(jira.get("project", "NK")),

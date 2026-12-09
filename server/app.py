@@ -443,6 +443,13 @@ def make_handler(ctx: PlatformContext):
                     ctx.emit_event("issue_created" if not existed else "issue_updated", {"issue": issue, "notification": notif})
                     if not existed:
                         ctx.send_webhook_if_needed(f"新问题 {issue['id']} ({issue['severity']})", issue["title"], issue["severity"])
+                    # Keep reporting device alive automatically
+                    if issue.get("deviceId"):
+                        try:
+                            ctx.db.device_online({"deviceId": issue["deviceId"], "apk": issue.get("apkVersion") or ""})
+                            ctx.emit_event("devices", {"devices": ctx.db.list_devices()})
+                        except Exception:
+                            pass
                     self._send_json({"ok": True, "issue": issue})
                     return
 
@@ -450,6 +457,16 @@ def make_handler(ctx: PlatformContext):
                 if path == "/api/runs/report":
                     run = ctx.db.add_run(body)
                     ctx.emit_event("run_created", {"run": run})
+                    if run.get("deviceId"):
+                        try:
+                            ctx.db.device_online({
+                                "deviceId": run["deviceId"],
+                                "apk": run.get("apk") or "",
+                                "focus": run.get("focus") or "",
+                            })
+                            ctx.emit_event("devices", {"devices": ctx.db.list_devices()})
+                        except Exception:
+                            pass
                     self._send_json({"ok": True, "run": run})
                     return
 
