@@ -162,6 +162,7 @@ class PlatformContext:
             "capabilities": {
                 "jiraConfigured": self.syncer.jira.configured,
                 "codexAvailable": self.codex.codex_available(),
+                "creatorSkillReady": self.codex.creator_skill_ready(),
                 "gitRepos": len(self.cfg.git_repos),
             },
         }
@@ -302,6 +303,9 @@ def make_handler(ctx: PlatformContext):
                 return
             if path == "/api/marks":
                 self._send_json({"ok": True, "marks": ctx.db.get_legacy_marks(), "online": ctx.sse.online_count()})
+                return
+            if path == "/api/ai/jobs":
+                self._send_json({"ok": True, "jobs": ctx.codex.list_jobs()})
                 return
             if path.startswith("/api/ai/jobs/"):
                 job_id = path.split("/api/ai/jobs/", 1)[1].strip("/")

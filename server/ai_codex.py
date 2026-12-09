@@ -18,8 +18,10 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
+import traceback
 import uuid
 from pathlib import Path
 from typing import Any, Callable
@@ -50,6 +52,16 @@ class CodexService:
 
     def codex_available(self) -> bool:
         return bool(self.cfg.codex_enabled and shutil.which(self.cfg.codex_command))
+
+    def creator_skill_ready(self) -> bool:
+        if not self.cfg.jira_creator_skill_dir:
+            return False
+        return (Path(self.cfg.jira_creator_skill_dir) / "scripts" / "submit_from_json.py").is_file()
+
+    def list_jobs(self, limit: int = 20) -> list[dict[str, Any]]:
+        with self._jobs_lock:
+            jobs = list(self._jobs.values())
+        return list(reversed(jobs[-limit:]))
 
     def _run_codex_exec(
         self,
@@ -154,6 +166,12 @@ class CodexService:
                 if fp.is_file():
                     attachments.append(str(fp))
 
+        default_assignee = (
+            os.environ.get("JIRA_DEFAULT_ASSIGNEE")
+            or (self.jira.username.split("@")[0] if self.jira.username else "")
+            or os.environ.get("USER")
+            or "hesen"
+        )
         fallback_draft = {
             "summary": issue["title"] if issue["title"].startswith("【") else f"【{feat}】{issue['title'][:72]}",
             "feature": feat,
@@ -169,7 +187,7 @@ class CodexService:
             ])),
             "actual": issue.get("summary") or issue.get("title") or "",
             "expected": "功能与界面表现正常，无报错、遮挡或状态残留。",
-            "assignee": os.environ.get("JIRA_DEFAULT_ASSIGNEE") or os.environ.get("USER") or "",
+            "assignee": default_assignee,
             "reproduce_rate": "Always",
             "attachment": attachments,
         }
@@ -350,61 +368,92 @@ class CodexService:
         job = self.get_job(job_id)
         if not job:
             return
-
-        recent_jira: list[dict[str, Any]] = []
-        if self.cfg.jira_enabled and self.jira.configured:
-            try:
-                recent_jira = self.jira.fetch_recent_project_issues(self.cfg.jira_project, limit=100)
-            except Exception:
-                recent_jira = []
-        existing_issues = self.db.list_issues()
-
-        created_list: list[str] = []
-        dup_count = 0
-
-        for item in job["items"]:
-            it = self.db.get_issue(item["id"])
-            if not it:
-                continue
-            item["stage"] = "dedup"
-            item["statusText"] = "检索 Jira 查重中…"
+        print(f"[AI-Job {job_id}] started for {[x['id'] for x in job['items']]}", file=sys.stderr, flush=True)
+        try:
+            for item in job["items"]:
+                item["stage"] = "dedup"
+                item["statusText"] = "拉取 Jira 近期单据…"
             self._emit_job(job)
 
-            res = self._check_dup_and_draft(it, job["extraNote"], recent_jira, existing_issues)
-            item["draft"] = res["draft"]
+            recent_jira: list[dict[str, Any]] = []
+            if self.cfg.jira_enabled and self.jira.configured:
+                try:
+                    recent_jira = self.jira.fetch_recent_project_issues(self.cfg.jira_project, limit=100)
+                except Exception as e:
+                    print(f"[AI-Job {job_id}] Jira recent fetch warn: {e}", file=sys.stderr, flush=True)
+                    recent_jira = []
+            existing_issues = self.db.list_issues()
 
-            if res["isDuplicate"] and res["duplicate"]:
-                item["stage"] = "dup_found"
-                item["duplicate"] = res["duplicate"]
-                item["statusText"] = "疑似重复"
-                dup_count += 1
+            created_list: list[str] = []
+            error_list: list[str] = []
+            dup_count = 0
+
+            for item in job["items"]:
+                it = self.db.get_issue(item["id"])
+                if not it:
+                    continue
+                item["stage"] = "dedup"
+                item["statusText"] = "Codex 检索查重中…"
                 self._emit_job(job)
-                continue
 
-            self._submit_single_item(job, item)
-            if item["stage"] == "done" and item["createdJira"]:
-                created_list.append(f"{item['id']}→{item['createdJira']}")
+                res = self._check_dup_and_draft(it, job["extraNote"], recent_jira, existing_issues)
+                item["draft"] = res["draft"]
+                print(f"[AI-Job {job_id}] {item['id']} dedup engine={res.get('engine')} dup={res.get('isDuplicate')}", file=sys.stderr, flush=True)
 
-        job["status"] = "waiting_dup" if dup_count > 0 else "done"
-        self._emit_job(job)
+                if res["isDuplicate"] and res["duplicate"]:
+                    item["stage"] = "dup_found"
+                    item["duplicate"] = res["duplicate"]
+                    item["statusText"] = "疑似重复"
+                    dup_count += 1
+                    self._emit_job(job)
+                    continue
 
-        if created_list:
-            notif = self.db.add_notification(
-                "fix",
-                f"AI 建单完成（{len(created_list)} 单）" if len(created_list) > 1 else f"AI 建单完成：{created_list[0]}",
-                "，".join(created_list[:5]),
-                issue_id=job["items"][0]["id"],
-                color="t-green",
-            )
-            self.emit("notification", notif)
-        elif dup_count:
-            notif = self.db.add_notification(
-                "state",
-                f"AI 查重拦截了 {dup_count} 条疑似重复单",
-                "请在弹窗中选择关联已有单或仍要新建",
-                issue_id=job["items"][0]["id"],
-                color="t-orange",
-            )
+                self._submit_single_item(job, item)
+                if item["stage"] == "done" and item["createdJira"]:
+                    created_list.append(f"{item['id']}→{item['createdJira']}")
+                elif item["stage"] == "error":
+                    error_list.append(f"{item['id']}: {item.get('error', '失败')}")
+
+            job["status"] = "waiting_dup" if dup_count > 0 else "done"
+            self._emit_job(job)
+
+            if created_list:
+                notif = self.db.add_notification(
+                    "fix",
+                    f"AI 建单完成（{len(created_list)} 单）" if len(created_list) > 1 else f"AI 建单完成：{created_list[0]}",
+                    "，".join(created_list[:5]),
+                    issue_id=job["items"][0]["id"],
+                    color="t-green",
+                )
+                self.emit("notification", notif)
+            if error_list:
+                notif = self.db.add_notification(
+                    "new",
+                    f"AI 建单失败（{len(error_list)} 条）",
+                    "；".join(error_list[:2])[:200],
+                    issue_id=job["items"][0]["id"],
+                    color="t-red",
+                )
+                self.emit("notification", notif)
+            elif dup_count and not created_list:
+                notif = self.db.add_notification(
+                    "state",
+                    f"AI 查重拦截了 {dup_count} 条疑似重复单",
+                    "请在弹窗中选择关联已有单或仍要新建",
+                    issue_id=job["items"][0]["id"],
+                    color="t-orange",
+                )
+                self.emit("notification", notif)
+        except Exception as exc:
+            print(f"[AI-Job {job_id}] FATAL: {exc}\n{traceback.format_exc()}", file=sys.stderr, flush=True)
+            for item in job["items"]:
+                if item["stage"] not in ("done", "dup_found", "error"):
+                    item["stage"] = "error"
+                    item["error"] = str(exc)
+                    item["statusText"] = "建单异常"
+            job["status"] = "done"
+            self._emit_job(job)
+            notif = self.db.add_notification("new", "AI 建单任务异常", str(exc)[:200], color="t-red")
             self.emit("notification", notif)
 
     def _submit_single_item(self, job: dict[str, Any], item: dict[str, Any]) -> None:
@@ -427,6 +476,7 @@ class CodexService:
             if updated:
                 self.emit("issue_updated", {"issue": updated})
         except Exception as e:
+            print(f"[AI-Job {job['jobId']}] {item['id']} creator error: {e}", file=sys.stderr, flush=True)
             item["stage"] = "error"
             item["error"] = str(e)
             item["statusText"] = "建单失败"

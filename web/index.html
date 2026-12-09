@@ -815,6 +815,7 @@ const app = {
   showOfflineDevices: false,
   activeJobId: null,
   activeJob: null,
+  jobPollTimer: null,
   pendingBugIds: [],
   bugExtraNote: '',
   bugSubmitting: false,
@@ -1436,36 +1437,74 @@ function renderBugSheet() {
   } else {
     app.bugSubmitting = false;
     const hasDup = (job.items || []).some(x => x.stage === 'dup_found');
-    document.getElementById('bug-modal-orb').textContent = hasDup ? '⚠️' : '✅';
-    document.getElementById('bug-modal-title').textContent = hasDup ? '检测到疑似重复单，请确认' : 'AI 建单任务已结束';
+    const hasErr = (job.items || []).some(x => x.stage === 'error');
+    document.getElementById('bug-modal-orb').textContent = hasErr ? '❌' : (hasDup ? '⚠️' : '✅');
+    document.getElementById('bug-modal-title').textContent =
+      hasErr ? '建单失败（请查看下方错误原因）' : (hasDup ? '检测到疑似重复单，请确认' : 'AI 建单完成');
     actions.innerHTML = `<button class="sheet-btn primary" onclick="closeBugModal()">完成</button>`;
   }
+}
+
+function stopJobPolling() {
+  if (app.jobPollTimer) { clearInterval(app.jobPollTimer); app.jobPollTimer = null; }
+}
+
+function startJobPolling(jobId) {
+  stopJobPolling();
+  app.jobPollTimer = setInterval(async () => {
+    if (!app.activeJobId || app.activeJobId !== jobId) { stopJobPolling(); return; }
+    try {
+      const r = await fetch(`/api/ai/jobs/${encodeURIComponent(jobId)}`);
+      if (!r.ok) return;
+      const d = await r.json();
+      if (d && d.job) {
+        app.activeJob = d.job;
+        renderBugSheet();
+        if (d.job.status !== 'running') stopJobPolling();
+      }
+    } catch {}
+  }, 1500);
 }
 
 async function startAiSubmitBugs() {
   if (!app.pendingBugIds.length || app.bugSubmitting) return;
   app.bugSubmitting = true;
+  const actions = document.getElementById('bug-modal-actions');
+  if (actions) {
+    actions.classList.add('single');
+    actions.innerHTML = `<button class="sheet-btn primary" disabled style="opacity:0.75">⏳ 正在派发给 Mac Codex AI…</button>`;
+  }
   try {
     const res = await apiPost('/api/ai/submit-bugs', { ids: app.pendingBugIds, extraNote: app.bugExtraNote });
     app.activeJobId = res.job.jobId;
     app.activeJob = res.job;
     renderBugSheet();
+    if (res.job.status === 'running') startJobPolling(res.job.jobId);
   } catch (e) {
     app.bugSubmitting = false;
+    renderBugSheet();
     showToast({ title: '启动建单任务失败', desc: e.message }, 't-red');
   }
 }
 async function linkJobDup(jobId, issueId, jiraKey) {
-  const res = await apiPost(`/api/ai/jobs/${encodeURIComponent(jobId)}/link`, { issueId, jiraKey });
-  app.activeJob = res.job;
-  renderBugSheet();
+  try {
+    const res = await apiPost(`/api/ai/jobs/${encodeURIComponent(jobId)}/link`, { issueId, jiraKey });
+    app.activeJob = res.job;
+    renderBugSheet();
+  } catch (e) { showToast({ title: '关联失败', desc: e.message }, 't-red'); }
 }
 async function forceJobCreate(jobId, issueId) {
-  const res = await apiPost(`/api/ai/jobs/${encodeURIComponent(jobId)}/force`, { issueId });
-  app.activeJob = res.job;
-  renderBugSheet();
+  try {
+    const res = await apiPost(`/api/ai/jobs/${encodeURIComponent(jobId)}/force`, { issueId });
+    app.activeJob = res.job;
+    renderBugSheet();
+    startJobPolling(jobId);
+  } catch (e) { showToast({ title: '重试建单失败', desc: e.message }, 't-red'); }
 }
-function closeBugModal() { document.getElementById('bug-modal-bg').classList.remove('open'); }
+function closeBugModal() {
+  stopJobPolling();
+  document.getElementById('bug-modal-bg').classList.remove('open');
+}
 
 // Jira + Git Sync
 async function triggerJiraGitSync(issueIds) {
