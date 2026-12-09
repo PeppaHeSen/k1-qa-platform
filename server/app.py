@@ -155,6 +155,7 @@ class PlatformContext:
             "runs": self.db.list_runs(),
             "devices": self.db.list_devices(),
             "notifications": self.db.list_notifications(),
+            "aiJobs": self.codex.list_jobs(15),
             "online": self.sse.online_count(),
             "lastSyncAt": self.db.get_meta("last_sync_at", ""),
             "appVersion": ver["commit"],

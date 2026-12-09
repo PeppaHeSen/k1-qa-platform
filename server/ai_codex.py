@@ -49,6 +49,65 @@ class CodexService:
         self._sem = threading.Semaphore(cfg.codex_max_concurrency)
         self._jobs_lock = threading.Lock()
         self._jobs: dict[str, dict[str, Any]] = {}
+        self._load_persisted_jobs()
+
+    def _load_persisted_jobs(self) -> None:
+        try:
+            cached = self.db.get_meta("ai_jobs_cache") or []
+            if isinstance(cached, list):
+                for j in cached[-12:]:
+                    if isinstance(j, dict) and j.get("jobId"):
+                        # Mark interrupted running jobs as error so UI won't spin forever
+                        if j.get("status") == "running":
+                            j["status"] = "done"
+                        self._jobs[j["jobId"]] = j
+        except Exception:
+            pass
+
+    def _persist_jobs(self) -> None:
+        try:
+            with self._jobs_lock:
+                recent = list(self._jobs.values())[-12:]
+            self.db.set_meta("ai_jobs_cache", recent)
+        except Exception:
+            pass
+
+    def _enrich_duplicate(self, dup: dict[str, Any] | None, candidates: list[dict[str, Any]]) -> dict[str, Any] | None:
+        if not dup or not isinstance(dup, dict):
+            return None
+        dkey = str(dup.get("duplicateKey") or "").strip()
+        did = str(dup.get("duplicateIssueId") or "").strip()
+        summary = str(dup.get("summary") or "").strip()
+        status = str(dup.get("status") or "").strip()
+        url = str(dup.get("url") or "").strip()
+        reason = str(dup.get("reason") or "语义高度相似").strip()
+
+        matched = None
+        for c in candidates:
+            ckey = str(c.get("key") or c.get("jira") or "").strip()
+            cid = str(c.get("id") or "").strip()
+            if (dkey and (ckey == dkey or cid == dkey)) or (did and cid == did):
+                matched = c
+                break
+        if matched:
+            if not dkey:
+                dkey = str(matched.get("key") or matched.get("jira") or matched.get("id") or "").strip()
+            if not did and matched.get("id"):
+                did = str(matched.get("id") or "").strip()
+            if not summary:
+                summary = str(matched.get("summary") or matched.get("title") or "").strip()
+            if not status:
+                status = str(matched.get("status") or "").strip()
+        if not url and dkey and JIRA_KEY_RE.fullmatch(dkey) and self.jira.base_url:
+            url = f"{self.jira.base_url}/browse/{dkey}"
+        return {
+            "duplicateKey": dkey,
+            "duplicateIssueId": did,
+            "summary": summary[:140],
+            "status": status,
+            "url": url,
+            "reason": reason,
+        }
 
     def codex_available(self) -> bool:
         return bool(self.cfg.codex_enabled and shutil.which(self.cfg.codex_command))
@@ -126,12 +185,13 @@ class CodexService:
             hit = [w for w in words if len(w) >= 2 and w in title_b]
             same_mod = bool(mod_a and mod_a in (c.get("module") or title_b))
             if (same_mod and len(hit) >= 2) or len(hit) >= 4:
-                return {
+                return self._enrich_duplicate({
                     "duplicateKey": c.get("key") or c.get("jira") or c.get("id") or "",
                     "duplicateIssueId": c.get("id") or "",
-                    "summary": title_b[:80],
+                    "summary": title_b[:140],
+                    "status": c.get("status") or "",
                     "reason": f"关键词重合：{' / '.join(hit[:3])}",
-                }
+                }, candidates)
         return None
 
     @staticmethod
@@ -219,7 +279,13 @@ class CodexService:
             {"key": j["key"], "summary": j["summary"], "status": j["status"]}
             for j in recent_jira[:60]
         ] + [
-            {"id": x["id"], "jira": x.get("jira", ""), "module": x.get("module", ""), "title": x.get("title", "")}
+            {
+                "id": x["id"],
+                "jira": x.get("jira", ""),
+                "module": x.get("module", ""),
+                "title": x.get("title", ""),
+                "status": x.get("jiraStatus") or ("已关闭" if x.get("verified") else ("待复验" if x.get("fixState") == "fixed" else "已建单")),
+            }
             for x in existing_issues
             if x["id"] != issue["id"] and (x.get("submitted") or x.get("jira"))
         ]
@@ -351,10 +417,10 @@ class CodexService:
             is_dup = bool(parsed.get("isDuplicate"))
             dup_obj = None
             if is_dup:
-                dup_obj = {
+                dup_obj = self._enrich_duplicate({
                     "duplicateKey": str(parsed.get("duplicateKey") or "").strip(),
                     "reason": str(parsed.get("duplicateReason") or "语义高度相似").strip(),
-                }
+                }, candidates)
             return {"isDuplicate": is_dup, "duplicate": dup_obj, "draft": draft, "engine": "codex-cli"}
         except Exception as e:
             print(f"[Codex] dedup/draft fallback reason: {e}", file=sys.stderr, flush=True)
@@ -478,7 +544,7 @@ class CodexService:
 
             created_list: list[str] = []
             error_list: list[str] = []
-            dup_count = 0
+            dup_items: list[dict[str, str]] = []
 
             for item in job["items"]:
                 it = self.db.get_issue(item["id"])
@@ -496,7 +562,14 @@ class CodexService:
                     item["stage"] = "dup_found"
                     item["duplicate"] = res["duplicate"]
                     item["statusText"] = "疑似重复"
-                    dup_count += 1
+                    dup = res["duplicate"]
+                    dup_items.append({
+                        "id": item["id"],
+                        "key": dup.get("duplicateKey") or dup.get("duplicateIssueId") or "已有单",
+                        "summary": dup.get("summary") or "",
+                        "status": dup.get("status") or "",
+                        "reason": dup.get("reason") or "",
+                    })
                     self._emit_job(job)
                     continue
 
@@ -506,7 +579,8 @@ class CodexService:
                 elif item["stage"] == "error":
                     error_list.append(f"{item['id']}: {item.get('error', '失败')}")
 
-            job["status"] = "waiting_dup" if dup_count > 0 else "done"
+            job["status"] = "waiting_dup" if dup_items else "done"
+            self._persist_jobs()
             self._emit_job(job)
 
             if created_list:
@@ -527,12 +601,25 @@ class CodexService:
                     color="t-red",
                 )
                 self.emit("notification", notif)
-            elif dup_count and not created_list:
+            if dup_items:
+                if len(dup_items) == 1:
+                    d0 = dup_items[0]
+                    st_part = f" [{d0['status']}]" if d0["status"] else ""
+                    sum_part = f"「{d0['summary'][:48]}」" if d0["summary"] else ""
+                    rsn_part = f"（{d0['reason']}）" if d0["reason"] else ""
+                    n_title = f"AI 查重拦截：{d0['id']} 疑似与 {d0['key']} 重复"
+                    n_desc = f"相似单 {d0['key']}{st_part}{sum_part}{rsn_part} · 点击打开详情选择关联或仍要新建"
+                else:
+                    n_title = f"AI 查重拦截了 {len(dup_items)} 条疑似重复单"
+                    n_desc = "；".join(
+                        f"{x['id']}≈{x['key']}" + (f"「{x['summary'][:20]}」" if x["summary"] else "")
+                        for x in dup_items[:4]
+                    )
                 notif = self.db.add_notification(
                     "state",
-                    f"AI 查重拦截了 {dup_count} 条疑似重复单",
-                    "请在弹窗中选择关联已有单或仍要新建",
-                    issue_id=job["items"][0]["id"],
+                    n_title,
+                    n_desc[:240],
+                    issue_id=dup_items[0]["id"],
                     color="t-orange",
                 )
                 self.emit("notification", notif)
@@ -578,11 +665,15 @@ class CodexService:
         job = self.get_job(job_id)
         if not job:
             return None
+        jurl = f"{self.jira.base_url}/browse/{dup_key}" if (JIRA_KEY_RE.fullmatch(dup_key or "") and self.jira.base_url) else ""
         for item in job["items"]:
             if item["id"] == issue_id:
+                wf_patch: dict[str, Any] = {"submitted": True, "jira": dup_key, "confirmFix": "need_fix"}
+                if jurl:
+                    wf_patch["jiraUrl"] = jurl
                 updated = self.db.update_workflow(
                     issue_id,
-                    {"submitted": True, "jira": dup_key, "confirmFix": "need_fix"},
+                    wf_patch,
                     history_text=f"[AI 查重关联] 关联已有单 {dup_key}，未重复建单",
                 )
                 item["stage"] = "done"
@@ -590,6 +681,7 @@ class CodexService:
                 item["statusText"] = f"已关联 {dup_key}"
                 if all(x["stage"] in ("done", "error") for x in job["items"]):
                     job["status"] = "done"
+                self._persist_jobs()
                 self._emit_job(job)
                 if updated:
                     notif = self.db.add_notification("state", f"{issue_id} 已关联已有单 {dup_key}", "AI 查重归并", issue_id=issue_id, color="t-orange")
@@ -603,11 +695,38 @@ class CodexService:
             return None
         for item in job["items"]:
             if item["id"] == issue_id and item.get("draft"):
+                item["stage"] = "submitting"
+                item["statusText"] = "跳过查重，强制建单中…"
+                job["status"] = "running"
+                self._emit_job(job)
+
                 def _run():
                     self._submit_single_item(job, item)
                     if all(x["stage"] in ("done", "error") for x in job["items"]):
                         job["status"] = "done"
-                        self._emit_job(job)
+                    else:
+                        job["status"] = "waiting_dup" if any(x["stage"] == "dup_found" for x in job["items"]) else "done"
+                    self._persist_jobs()
+                    self._emit_job(job)
+                    if item["stage"] == "done" and item.get("createdJira"):
+                        notif = self.db.add_notification(
+                            "fix",
+                            f"AI 建单完成：{issue_id}→{item['createdJira']}",
+                            "已跳过查重并创建新 Jira 单",
+                            issue_id=issue_id,
+                            color="t-green",
+                        )
+                        self.emit("notification", notif)
+                    elif item["stage"] == "error":
+                        notif = self.db.add_notification(
+                            "new",
+                            f"AI 建单失败（{issue_id}）",
+                            str(item.get("error") or "执行异常")[:200],
+                            issue_id=issue_id,
+                            color="t-red",
+                        )
+                        self.emit("notification", notif)
+
                 threading.Thread(target=_run, daemon=True).start()
                 return job
         return job
